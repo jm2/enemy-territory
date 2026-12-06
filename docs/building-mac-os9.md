@@ -73,8 +73,18 @@ and `cmake/mac_partition.py` fails it if the SIZE minimum cannot hold the linked
 engine's fixed demand with headroom. `retro68_commit` reads `unknown` when `tools/Retro68-src`
 has no git checkout, as it does here, and `retro68_pinned` is then `no`.
 
-`tests/package/run.sh` checks the refusals, the partition arithmetic and the Disk Copy image. There is no CI, so run it
+`tests/package/run.sh` checks the refusals, the partition arithmetic, the Disk Copy image and the
+reproducible dates and paths. There is no CI, so run it
 by hand after changing a memory default.
+
+A clean build of one commit gives the same bytes in any directory and on any day, the PEF,
+`ET.bin` and the install image alike, as Quake III's does (its #578). `cmake/EtPrefixMap.cmake`
+keeps the checkout path out of the PEF, and `build_mac.sh` sets `SOURCE_DATE_EPOCH`
+to the commit's time, unless the caller set it, for `__DATE__` and every date in the
+containers. `ET.xcoff` still names the checkout. An incremental build can differ: objects compiled for an earlier commit keep its
+`__DATE__`. `mac_app.py set-dates` also zeroes the image's slack, where genisoimage leaves
+uninitialized memory; `package_mac.sh` then checks the volume's
+header and catalog records, the application's forks and the data.
 
 `package.txt` records the commit (`commit=`), whether the tree was modified (`tree=`), `ET_OPT`
 (`opt=`), whether it has the stage 1 files (`bringup=`), the PEF's SHA-256 and each file's.

@@ -31,5 +31,33 @@ if python3 "$ROOT/cmake/mac_partition.py" host --root "$T/tree" >/dev/null 2>&1;
 fi
 # the install image Disk Copy mounts
 python3 -I -B "$ROOT/tests/package/test_ndif_image.py" 2>"$T/ndif.log" || { cat "$T/ndif.log"; echo "FAIL: ndif image"; fails=1; }
+# the same build at two times, and in two directories
+python3 -I -B "$ROOT/tests/package/test_reproducible.py" 2>"$T/dates.log" || { cat "$T/dates.log"; echo "FAIL: reproducible dates"; fails=1; }
+probe() { # source dir, build dir: compile a file that names itself, with EtPrefixMap.cmake's options
+    mkdir -p "$1/code" "$2"
+    printf 'cmake_minimum_required(VERSION 3.12)\nproject(probe NONE)\ninclude("%s/cmake/EtPrefixMap.cmake")\nget_property(o DIRECTORY PROPERTY COMPILE_OPTIONS)\nstring(REPLACE ";" "\\n" o "${o}")\nfile(WRITE "${CMAKE_BINARY_DIR}/options" "${o}\\n")\n' "$ROOT" > "$1/CMakeLists.txt"
+    printf '#include <assert.h>\nconst char *f(void) { return __FILE__; }\nint g(int v) { assert(v > 0); return v; }\n' > "$1/code/probe.c"
+    cmake -S "$1" -B "$2" >/dev/null && mapfile -t map < "$2/options" &&
+        (cd "$2" && "${CC:-cc}" "${map[@]}" -g -c "$1/code/probe.c" -o with.o && "${CC:-cc}" -g -c "$1/code/probe.c" -o without.o)
+}
+for layout in src/build out; do
+    a=$T/one/$layout b=$T/another/longer/checkout/$layout
+    if ! probe "$T/one/src" "$a" || ! probe "$T/another/longer/checkout/src" "$b"; then
+        echo "FAIL: prefix map probe ($layout)"; fails=1
+    elif ! cmp -s "$a/with.o" "$b/with.o" || grep -qaF "$T" "$a/with.o"; then
+        echo "FAIL: an object names its checkout ($layout)"; fails=1
+    elif cmp -s "$a/without.o" "$b/without.o"; then
+        echo "FAIL: the prefix map probe proves nothing ($layout)"; fails=1
+    fi
+done
+grep -q '^ *include(cmake/EtPrefixMap.cmake)' "$ROOT/CMakeLists.txt" || { echo "FAIL: CMakeLists.txt has no prefix map"; fails=1; }
+# build_mac.sh hands the build the commit's time, or the caller's; a stub cmake stops it there
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "${SOURCE_DATE_EPOCH-unset}" > "%s/epoch"\nexit 3\n' "$T" > "$T/bin/cmake"
+chmod +x "$T/bin/cmake"
+epoch() { rm -f "$T/epoch"; (cd "$T" && env "$@" PATH="$T/bin:$PATH" "$ROOT/build_mac.sh" >/dev/null 2>&1); cat "$T/epoch"; }
+commit=$(git -C "$ROOT" log -1 --no-show-signature --format=%ct 2>/dev/null || echo unset)
+[ "$(epoch -u SOURCE_DATE_EPOCH)" = "$commit" ] || { echo "FAIL: build_mac.sh does not use the commit's time"; fails=1; }
+[ "$(epoch SOURCE_DATE_EPOCH=12345)" = 12345 ] || { echo "FAIL: build_mac.sh ignores SOURCE_DATE_EPOCH"; fails=1; }
 [ "$fails" = 0 ] && echo "package checks passed"
 exit "$fails"

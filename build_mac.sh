@@ -23,6 +23,18 @@ for option in "$@"; do
         *) echo "build_mac.sh: $option is not a cmake option. $USAGE" >&2; exit 1 ;;
     esac
 done
+# Reproducible builds, as Quake III's: GCC's __DATE__ and the application's and image's dates
+# come from SOURCE_DATE_EPOCH. A caller's value wins; otherwise it is the last commit's time,
+# so every clean build of a commit gives the same bytes. Not a git checkout: the clock, as before.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ] && [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then
+    SOURCE_DATE_EPOCH=$(git log -1 --no-show-signature --format=%ct 2>/dev/null || true)
+fi
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    export SOURCE_DATE_EPOCH
+    echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+else
+    unset SOURCE_DATE_EPOCH
+fi
 if [ "$PACKAGE" = 1 ]; then
     # refuse before a long build, not after it
     scripts/package_mac.sh --check
