@@ -2,7 +2,7 @@
 # Runs a sanitized et_host (cmake -DET_SANITIZE=..., see README.md) through the
 # compat scenarios, one run.sh each, and keeps every scenario's logs.
 # Usage: tests/compat/sanitize.sh <et_host> <evidence dir> [scenario...]
-# Scenarios: menus maps listen dl restart (default: all). STRICT=1 halts at the
+# Scenarios: menus maps rotate listen dl restart (default: all). STRICT=1 halts at the
 # first report. et_host is copied into run/base and the old one put back after;
 # the cfgs and zz_dltest.pk3 it adds to run/clhome and run/svhome are removed.
 # Markers are "set san_mark" and "cvarlist san_mark": echo needs cgame, and a
@@ -13,7 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ET_DATA=${ET_DATA:-$HOME/et-data}
 R=$ET_DATA/run; O=$ET_DATA/compat-out
 BIN=${1:?et_host}; EV=${2:?evidence dir}; shift 2
-SCEN=${*:-menus maps listen dl restart}
+SCEN=${*:-menus maps rotate listen dl restart}
 CL=$R/clhome/.etwolf/legacy; SVL=$R/svhome/legacy
 mkdir -p "$EV"
 SAVED=$(mktemp -p "${TMPDIR:-/var/tmp}")
@@ -56,6 +56,28 @@ disconnect
 wait 90
 quit
 C
+# A server the client has joined changes map: the renderer keeps its shader and
+# image cache across that, and across nothing the other scenarios do
+{ cat <<'C'
+set rconPassword sanrcon
+connect 127.0.0.1:27960
+wait 1500
+team b 1 3 12
+wait 300
+C
+  for m in goldrush radar battery fueldump railgun oasis; do
+      echo "rcon map $m"; echo "wait 1500"; echo "team b 1 3 12"; echo "wait 300"; echo "set san_mark \"on $m\""; echo "cvarlist san_mark"
+  done
+  cat <<'C'
+rcon map_restart 0
+wait 900
+set san_mark "restarted"
+cvarlist san_mark
+disconnect
+wait 90
+quit
+C
+} >"$CL/san_rotate.cfg"
 { cat <<'C'
 set sv_pure 0
 set g_gametype 2
@@ -140,6 +162,7 @@ for s in $SCEN; do
         maps) for m in battery fueldump goldrush oasis radar railgun; do
                   run "map_$m" MAP=$m PURE=1 SND=1 DEV=1 DRIVE=san_map.cfg LIMIT=300
               done ;;
+        rotate) run rotate MAP=oasis PURE=1 SND=1 DEV=1 RCON=sanrcon DRIVE=san_rotate.cfg LIMIT=900 ;;
         listen) run listen SV=0 DEV=1 SND=1 DRIVE=san_listen.cfg LIMIT=600 ;;
         dl) D=$(mktemp -d -p "${TMPDIR:-/var/tmp}")
             unzip -q -d "$D" "$R/base/legacy/legacy_v2.86.2.pk3" maps/oasis.script

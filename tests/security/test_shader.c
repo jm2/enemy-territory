@@ -152,7 +152,8 @@ void RB_StageIteratorSky( void ) {}
 void RB_StageIteratorVertexLitTexture( void ) {}
 void RB_StageIteratorLightmappedMultitexture( void ) {}
 void R_DecomposeSort( unsigned sort, int *e, shader_t **s, int *f, int *d, int *a ) { *s = NULL; }
-qboolean R_TouchImage( image_t *inImage ) { return qtrue; }
+static int touched;
+qboolean R_TouchImage( image_t *inImage ) { touched += inImage == &white; return qtrue; }
 char *CopyString( const char *in ) { return strdup( in ); }
 void ( APIENTRY * qglActiveTextureARB )( GLenum texture );
 static int Cinematic( const char *n, int x, int y, int w, int h, int bits ) { return -1; }
@@ -262,6 +263,30 @@ static char *Shader( int count ) {
 	}
 	strcat( text, "}\n" );
 	return text;
+}
+
+/* A cached shader whose animMap has every frame the table holds, as retail's
+ * entityonfire1 and 2 have: each image is touched, and nothing past them. */
+static void CachedImages( void ) {
+	shader_t sh;
+	shaderStage_t stage;
+	int i;
+	memset( &sh, 0, sizeof( sh ) );
+	memset( &stage, 0, sizeof( stage ) );
+	sh.numUnfoggedPasses = 1;
+	sh.stages[0] = &stage;
+	stage.active = qtrue;
+	for ( i = 0; i < MAX_IMAGE_ANIMATIONS; i++ ) {
+		stage.bundle[0].image[i] = &white;
+	}
+	stage.bundle[0].numImageAnimations = MAX_IMAGE_ANIMATIONS;
+	stage.bundle[0].imageAnimationSpeed = 20;
+	stage.bundle[1].image[0] = &white;
+	touched = 0;
+	Check( R_RegisterShaderImages( &sh ) && touched == MAX_IMAGE_ANIMATIONS + 1, "a cached shader of 16 frames touches its images" );
+	stage.bundle[0].image[3] = NULL;
+	touched = 0;
+	Check( R_RegisterShaderImages( &sh ) && touched == 4, "a cached shader of 3 frames touches its images" );
 }
 
 static void Stages( void ) {
@@ -852,6 +877,9 @@ int main( int argc, char **argv ) {
 	/* CASE=name runs one case alone, to show each failing on an unfixed tree */
 	if ( Want( "stages" ) ) {
 		Stages();
+	}
+	if ( Want( "cached" ) ) {
+		CachedImages();
 	}
 	if ( Want( "tcmod" ) ) {
 		LongTcMod();

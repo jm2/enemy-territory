@@ -4275,7 +4275,9 @@ static qboolean R_RegisterShaderImages( shader_t *sh ) {
 	for ( i = 0; i < sh->numUnfoggedPasses; i++ ) {
 		if ( sh->stages[i] && sh->stages[i]->active ) {
 			for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
-				for ( j = 0; sh->stages[i]->bundle[b].image[j] && j < MAX_IMAGE_ANIMATIONS; j++ ) {
+				// the bound first: after the read, GCC may drop it as always true, and at -O2
+				// on the Mac a shader of all 16 frames ran on into the animation speed
+				for ( j = 0; j < MAX_IMAGE_ANIMATIONS && sh->stages[i]->bundle[b].image[j]; j++ ) {
 					if ( !R_TouchImage( sh->stages[i]->bundle[b].image[j] ) ) {
 						return qfalse;
 					}

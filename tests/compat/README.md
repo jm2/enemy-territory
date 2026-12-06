@@ -57,9 +57,10 @@ tests/compat/sanitize.sh build-san/et_host ~/et-data/evidence/sanitizer-run/mine
 STRICT=1 tests/compat/sanitize.sh build-san-strict/et_host ~/et-data/evidence/sanitizer-run/strict
 ```
 
-`sanitize.sh` runs the menus, the six retail maps on a pure server, a listen server (`map`, a map
+`sanitize.sh` runs the menus, the six retail maps on a pure server, that server changing map six
+times under a client that stays, a listen server (`map`, a map
 change, `map_restart`, `devmap` and the in-game menus), the UDP download above and `vid_restart`,
 `snd_restart`, disconnect and reconnect, with the fake sound ring on. `run.sh` takes `MAP`, `DRIVE`
-(the cfg to exec), `SND` and `SV=0` (no dedicated server) for it. The sanitizer logs land beside
+(the cfg to exec), `SND`, `RCON` (the server's rcon password) and `SV=0` (no dedicated server) for it. The sanitizer logs land beside
 each scenario's client log. ASan does not see inside the hunk and the zone, which are carved from
 one allocation.
