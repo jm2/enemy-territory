@@ -77,8 +77,14 @@ cat > "$MAPPING" <<'M'
 .txt Raw 'ttxt' 'TEXT' "Enemy Territory Parameters"
 M
 
+# The image records each file's time, and genisoimage stamps the volume with the time it runs
+# and leaves uninitialized memory in the slack after each fork, its own command line included.
+# set-dates writes SOURCE_DATE_EPOCH over the dates, before and after, and zeroes the slack; with
+# SOURCE_DATE_EPOCH unset it does nothing. TZ: the ISO side's dates must not follow the host's zone.
 image() { # volume, staging tree, output
-    "$MKISOFS" -quiet -hfs -double -map "$MAPPING" -o "$3" -V "$1" "$2"
+    python3 -B mac_app.py set-dates "$2"
+    TZ=UTC "$MKISOFS" -quiet -hfs -double -map "$MAPPING" -o "$3" -V "$1" "$2"
+    python3 -B mac_app.py set-dates "$3"
     python3 -B mac_app.py verify --creator WfET --hfs-name ET --pef "$APP.pef" "$3"
 }
 image "Enemy Territory" "$CONTENT" "$RELEASE/ET_Install.img"

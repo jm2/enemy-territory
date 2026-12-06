@@ -20,6 +20,7 @@ set(ET_MOD_FLAGS -std=gnu11 -fgnu89-inline -fsigned-char -fno-common -fno-strict
 set(ET_MOD_DEFS "")
 if(ET_TARGET STREQUAL "mac")
     include(cmake/EtMacFlags.cmake)
+    include(cmake/EtPrefixMap.cmake)
 endif()
 
 if(ET_TARGET STREQUAL "host")

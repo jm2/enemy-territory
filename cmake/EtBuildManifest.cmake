@@ -13,9 +13,9 @@
 #                      static game modules, generated from the
 #                      toolchain's default script.
 # The manifest holds no dates or paths, so it changes only with the PEF or the
-# toolchain. The PEF itself embeds the source directory (assert() messages
-# carry __FILE__), so the same source built in another directory has another
-# pef_sha256.
+# toolchain. cmake/EtPrefixMap.cmake keeps the checkout directory out of the
+# PEF, and build_mac.sh gives GCC's __DATE__ the commit's day, so a clean build
+# of one commit has the same pef_sha256 in any directory, on any day.
 #
 # cmake/EtMac.cmake includes this file and calls et_add_build_manifest(); the
 # build runs this file again in script mode (cmake -P) to write the manifest.
