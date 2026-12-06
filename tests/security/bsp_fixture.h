@@ -94,7 +94,8 @@ static void *TestHunk( int size ) {
 }
 
 static int realMaps;    // set while loading real maps over and over
-void *Z_Malloc( int size ) { return calloc( 1, size ? size : 1 ); }
+static unsigned int zoneCalls;     // each winding a collision patch build makes
+void *Z_Malloc( int size ) { zoneCalls++; return calloc( 1, size ? size : 1 ); }
 void Z_Free( void *p ) { free( p ); }
 
 /* The file: exactly the advertised bytes, with no terminating NUL past them. */

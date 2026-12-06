@@ -53,8 +53,10 @@ void Z_Free( void *p ) {
 #ifdef Hunk_Alloc
 #undef Hunk_Alloc
 #endif
+static int hunkSizes[8];
 void *Hunk_Alloc( int size, ha_pref preference ) {
 	(void)preference;
+	hunkSizes[hunkCalls % 8] = size;
 	hunkCalls++;
 	return calloc( 1, size ? size : 1 );
 }
@@ -267,6 +269,11 @@ static void PlaneAndBorderBudgets( void ) {
 	numPlanes = 0;
 }
 
+static cGrid_t preflightGrid;
+static const char *Preflight( int width, int height, vec3_t *points, int sizes[3] ) {
+	return CM_PreflightPatchCollide( &preflightGrid, width, height, points, sizes, NULL );
+}
+
 static void PreflightState( void ) {
 	vec3_t points[9], savedPoints[4], curved[9];
 	int i, sizes[3], before[3], hunk = hunkCalls;
@@ -286,7 +293,7 @@ static void PreflightState( void ) {
 	numFacets = 11;
 	debugFacet = &oldFacet;
 	debugPatchCollide = &oldPatch;
-	Check( CM_ValidatePatchCollideAllocations( 3, 3, points, sizes ) == NULL && numPlanes == 17 && numFacets == 11 && debugBlock &&
+	Check( Preflight( 3, 3, points, sizes ) == NULL && numPlanes == 17 && numFacets == 11 && debugBlock &&
 		   !memcmp( savedPoints, debugBlockPoints, sizeof( savedPoints ) ) && debugFacet == &oldFacet && debugPatchCollide == &oldPatch &&
 		   !zoneLive && hunkCalls == hunk, "the preflight changes no collision state" );
 	debugFacet = NULL;
@@ -298,9 +305,9 @@ static void PreflightState( void ) {
 		   sizes[1] == pc->numFacets * (int)sizeof( facet_t ) && sizes[2] == pc->numPlanes * (int)sizeof( patchPlane_t ) && pc->numFacets > 0,
 		   "the preflight sizes match the generated patch" );
 	memcpy( before, sizes, sizeof( sizes ) );
-	Check( CM_ValidatePatchCollideAllocations( 3, 3, curved, sizes ) != NULL && !memcmp( before, sizes, sizeof( sizes ) ) && !zoneLive,
+	Check( Preflight( 3, 3, curved, sizes ) != NULL && !memcmp( before, sizes, sizeof( sizes ) ) && !zoneLive,
 		   "a refused patch writes no sizes" );
-	Check( CM_ValidatePatchCollideAllocations( 2, 3, NULL, sizes ) != NULL && !memcmp( before, sizes, sizeof( sizes ) ),
+	Check( Preflight( 2, 3, NULL, sizes ) != NULL && !memcmp( before, sizes, sizeof( sizes ) ),
 		   "bad parameters are refused before the points are read" );
 }
 
@@ -320,7 +327,7 @@ static void SquashedSegment( void ) {
 			}
 		}
 	}
-	Check( CM_ValidatePatchCollideAllocations( 3, 5, points, sizes ) == NULL, "a segment on a line passes the preflight" );
+	Check( Preflight( 3, 5, points, sizes ) == NULL, "a segment on a line passes the preflight" );
 	pc = CM_GeneratePatchCollide( 3, 5, points, qtrue );
 	Check( pc && pc->numFacets >= 1 && sizes[1] == pc->numFacets * (int)sizeof( facet_t ) &&
 		   sizes[2] == pc->numPlanes * (int)sizeof( patchPlane_t ) && !zoneLive, "a segment on a line loads, its flat cells dropped" );
@@ -332,12 +339,106 @@ static void SquashedSegment( void ) {
 	}
 }
 
+/* A build the preflight kept is published exactly as the loader would build the
+ * patch itself: the same hunk blocks in the same order, the same bytes and the
+ * same side effects, whatever the last patch left in the shared grid. */
+static void KeptBuild( const char *name, int width, int height, vec3_t *points, qboolean mixed ) {
+	cPatchBuild_t *build;
+	patchCollide_t *built, *published;
+	vec3_t builtBlock[4];
+	int i, blocks, sizes[3], builtSizes[3], builtBlocks, builtDebug;
+
+	// as the loader builds it
+	debugBlock = qfalse;
+	memset( debugBlockPoints, 0, sizeof( debugBlockPoints ) );
+	hunkCalls = 0;
+	blocks = c_totalPatchBlocks;
+	built = CM_GeneratePatchCollide( width, height, points, qtrue );
+	Check( hunkCalls == 3, name );
+	memcpy( builtSizes, hunkSizes, sizeof( builtSizes ) );
+	builtBlocks = c_totalPatchBlocks - blocks;
+	builtDebug = debugBlock;
+	memcpy( builtBlock, debugBlockPoints, sizeof( builtBlock ) );
+
+	// as the preflight keeps it, on a grid full of another patch's points
+	for ( i = 0; i < (int)( sizeof( preflightGrid ) / sizeof( int ) ); i++ ) {
+		( (int *)&preflightGrid )[i] = 0x7fc0dead;      // a NaN, if it is read as a point
+	}
+	// and after another patch met a degenerate block
+	debugBlock = qtrue;
+	VectorSet( debugBlockPoints[0], -7, -7, -7 );
+	hunkCalls = 0;
+	blocks = c_totalPatchBlocks;
+	Check( CM_PreflightPatchCollide( &preflightGrid, width, height, points, sizes, &build ) == NULL && build, "the preflight keeps its build" );
+	Check( !hunkCalls && debugBlock && debugBlockPoints[0][0] == -7 && c_totalPatchBlocks == blocks, "keeping a build publishes nothing" );
+	debugBlock = qfalse;
+	memset( debugBlockPoints, 0, sizeof( debugBlockPoints ) );
+	Check( build->bytes == (int)( sizeof( *build ) + sizes[1] + sizes[2] ), "a kept build counts its whole block" );
+	published = CM_PublishPatchBuild( build );
+	Check( hunkCalls == 3 && !memcmp( hunkSizes, builtSizes, sizeof( builtSizes ) ) && !memcmp( hunkSizes, sizes, sizeof( sizes ) ),
+		   "the same hunk blocks in the same order: the header, the facets, the planes" );
+	Check( c_totalPatchBlocks - blocks == builtBlocks && debugBlock == builtDebug &&
+		   !memcmp( debugBlockPoints, builtBlock, sizeof( builtBlock ) ), "the same block count and debug block" );
+	Check( !memcmp( published->bounds, built->bounds, sizeof( built->bounds ) ) && published->numPlanes == built->numPlanes &&
+		   published->numFacets == built->numFacets &&
+		   !memcmp( published->planes, built->planes, built->numPlanes * sizeof( *built->planes ) ) &&
+		   !memcmp( published->facets, built->facets, built->numFacets * sizeof( *built->facets ) ), name );
+
+	// the debug block is the map's first, not its last
+	Check( build->hasDebugBlock == mixed, "only a block with mixed plane sides is a debug block" );
+	if ( mixed ) {
+		debugBlock = qtrue;
+		VectorSet( debugBlockPoints[0], 1, 2, 3 );
+		CM_PublishPatchBuild( build );
+		Check( debugBlockPoints[0][0] == 1 && debugBlockPoints[0][2] == 3, "an earlier debug block is kept" );
+	}
+	free( build );
+	debugBlock = qfalse;
+}
+
+static void KeptBuilds( void ) {
+	vec3_t points[15 * 15], refused[9];
+	cPatchBuild_t *build;
+	int i, j, sizes[3];
+
+	for ( i = 0; i < 225; i++ ) {       // bumps: many facets
+		VectorSet( points[i], ( i % 15 ) * 32, ( i / 15 ) * 32, ( i % 15 + i / 15 ) % 2 ? 32 : 0 );
+	}
+	KeptBuild( "a bumpy 15x15 patch is published as it is built", 15, 15, points, qfalse );
+	for ( i = 0; i < 9; i++ ) {         // an arch: subdivides
+		VectorSet( points[i], ( i % 3 ) * 64, ( i / 3 ) * 32, i % 3 == 1 ? 96 : 0 );
+	}
+	{
+		patchCollide_t *pc = CM_GeneratePatchCollide( 3, 3, points, qtrue );
+		Check( pc->bounds[0][0] == -1 && pc->bounds[1][0] == 129 && pc->bounds[0][1] == -1 && pc->bounds[1][1] == 65 &&
+			   pc->bounds[0][2] == -1, "a patch's bounds are expanded by one unit" );
+	}
+	KeptBuild( "a curved 3x3 patch is published as it is built", 3, 3, points, qfalse );
+	for ( j = 0; j < 5; j++ ) {         // SquashedSegment's: degenerate blocks
+		for ( i = 0; i < 3; i++ ) {
+			VectorSet( points[j * 3 + i], j < 3 ? i * 32 + j * 4 : i * 32, j < 3 ? 0 : ( j - 2 ) * 32, 0 );
+		}
+	}
+	KeptBuild( "a patch with degenerate cells is published as it is built", 3, 5, points, qfalse );
+	for ( i = 0; i < 9; i++ ) {         // a flat dart: an edge's plane cuts the cell
+		float x = ( i % 3 ) * 0.5f, y = ( i / 3 ) * 0.5f;
+		VectorSet( points[i], x * ( 1 - y ) * 64 + x * y * 16, y * ( 1 - x ) * 64 + x * y * 16, 0 );
+	}
+	KeptBuild( "a patch with mixed plane sides is published as it is built", 3, 3, points, qtrue );
+	for ( i = 0; i < 9; i++ ) {
+		VectorSet( refused[i], ( i % 3 ) * 32, ( i / 3 ) * 32, i == 4 ? 1e7f : 0 );
+	}
+	build = (cPatchBuild_t *)points;
+	Check( CM_PreflightPatchCollide( &preflightGrid, 3, 3, refused, sizes, &build ) != NULL && build == NULL, "a refused patch keeps no build" );
+}
+
 int main( void ) {
 	FacetOwnership();
 	CopyOwnership();
 	PlaneAndBorderBudgets();
 	PreflightState();
 	SquashedSegment();
+	KeptBuilds();
 	Check( zoneAllocations == zoneFrees && !zoneLive && !c_active_windings, "every winding freed" );
 	puts( "collision patch facet budgets and winding ownership passed" );
 	return 0;

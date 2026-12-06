@@ -502,6 +502,36 @@ void CMod_LoadVisibility( lump_t *l ) {
 
 /*
 =================
+CM_FreePatchBuilds
+
+The preflight's scratch grid and the patch builds it kept for
+CMod_LoadPatches, in surface order. An error on the way out of either leaves
+them for the next load or CM_ClearMap to free.
+
+The builds come from the application heap, beside the hunk, and a hostile
+map's are otherwise bounded only by the hunk: past this total the loader
+builds the rest of the patches again (Quake III #576). The grid, and one
+build while it is checked against the total, come on top, about 0.6 MB.
+=================
+*/
+#define CM_MAX_PATCH_BUILD_BYTES ( 2 * 1024 * 1024 )
+int cm_patchBuildLimit = CM_MAX_PATCH_BUILD_BYTES;      // the tests lower it
+static cPatchBuild_t *cm_patchBuilds;
+static cGrid_t *cm_patchGrid;
+
+static void CM_FreePatchBuilds( void ) {
+	cPatchBuild_t *build;
+
+	while ( ( build = cm_patchBuilds ) != NULL ) {
+		cm_patchBuilds = build->next;
+		free( build );
+	}
+	free( cm_patchGrid );
+	cm_patchGrid = NULL;
+}
+
+/*
+=================
 CMod_LoadPatches
 =================
 */
@@ -558,8 +588,16 @@ void CMod_LoadPatches( lump_t *surfs, lump_t *verts ) {
 		patch->contents = cm.shaders[shaderNum].contentFlags;
 		patch->surfaceFlags = cm.shaders[shaderNum].surfaceFlags;
 
-		// create the internal facet structure
-		patch->pc = CM_GeneratePatchCollide( width, height, points, qtrue );
+		// create the internal facet structure, or publish the preflight's identical build
+		if ( cm_patchBuilds && cm_patchBuilds->surface == i ) {
+			cPatchBuild_t *build = cm_patchBuilds;
+
+			patch->pc = CM_PublishPatchBuild( build );
+			cm_patchBuilds = build->next;
+			free( build );
+		} else {
+			patch->pc = CM_GeneratePatchCollide( width, height, points, qtrue );
+		}
 	}
 }
 
@@ -681,14 +719,16 @@ CM_ValidateBSPPatchGrids
 Runs each patch's collision refinement and plane and facet build on scratch
 storage. Curvature, not the source size, decides how far it subdivides and
 how many planes and facets it makes, so this is the only way to know
-CM_GeneratePatchCollide will fit, and what it will take from the hunk.
+CM_GeneratePatchCollide will fit, and what it will take from the hunk. The
+builds are kept for CMod_LoadPatches while they fit cm_patchBuildLimit.
 Spans and sizes are already checked.
 ==================
 */
 static const char *CM_ValidateBSPPatchGrids( const byte *buf, const dheader_t *header, int *remaining ) {
 	const byte *surface, *vertices;
 	vec3_t points[MAX_PATCH_VERTS];
-	int i, j, k, count, width, height, sizes[3];
+	int i, j, k, count, width, height, sizes[3], kept = 0;
+	cPatchBuild_t *build, **tail = &cm_patchBuilds;
 	const char *error;
 
 	count = header->lumps[LUMP_SURFACES].filelen / sizeof( dsurface_t );
@@ -696,6 +736,12 @@ static const char *CM_ValidateBSPPatchGrids( const byte *buf, const dheader_t *h
 	for ( i = 0 ; i < count ; i++, surface += sizeof( dsurface_t ) ) {
 		if ( BSP_FileWord( surface + offsetof( dsurface_t, surfaceType ) ) != MST_PATCH ) {
 			continue;
+		}
+		if ( !cm_patchGrid ) {
+			cm_patchGrid = malloc( sizeof( *cm_patchGrid ) );
+			if ( !cm_patchGrid ) {
+				return "collision patch preflight allocation failed";
+			}
 		}
 		width = BSP_FileWord( surface + offsetof( dsurface_t, patchWidth ) );
 		height = BSP_FileWord( surface + offsetof( dsurface_t, patchHeight ) );
@@ -706,9 +752,20 @@ static const char *CM_ValidateBSPPatchGrids( const byte *buf, const dheader_t *h
 				points[j][k] = BSP_GeometryFloat( vertices + j * sizeof( drawVert_t ) + k * 4 );
 			}
 		}
-		error = CM_ValidatePatchCollideAllocations( width, height, points, sizes );
+		error = CM_PreflightPatchCollide( cm_patchGrid, width, height, points, sizes, kept < cm_patchBuildLimit ? &build : NULL );
 		if ( error ) {
 			return error;
+		}
+		if ( kept < cm_patchBuildLimit && build ) {
+			if ( build->bytes <= cm_patchBuildLimit - kept ) {
+				kept += build->bytes;
+				build->surface = i;
+				*tail = build;
+				tail = &build->next;
+			} else {
+				free( build );
+				kept = cm_patchBuildLimit;      // full
+			}
 		}
 		if ( !CM_BudgetAllocation( sizeof( cPatch_t ), remaining ) ) {
 			return CM_HUNK_BUDGET_ERROR;
@@ -854,8 +911,10 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	remaining = Hunk_MemoryRemaining();
 	budget = &remaining;
 #endif
+	CM_FreePatchBuilds();       // what an error in the last load left
 	error = CM_ValidateBSP( (const byte *)buf, length, &header, budget, &treeDepth );
 	if ( error ) {
+		CM_FreePatchBuilds();
 		FS_FreeFile( buf );
 		Com_Error( ERR_DROP, "CM_LoadMap: %s: %s", name, error );
 	}
@@ -887,6 +946,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	CMod_LoadEntityString( &header.lumps[LUMP_ENTITIES] );
 	CMod_LoadVisibility( &header.lumps[LUMP_VISIBILITY] );
 	CMod_LoadPatches( &header.lumps[LUMP_SURFACES], &header.lumps[LUMP_DRAWVERTS] );
+	CM_FreePatchBuilds();
 
 	// we are NOT freeing the file, because it is cached for the ref
 	FS_FreeFile( buf );
@@ -909,6 +969,7 @@ CM_ClearMap
 void CM_ClearMap( void ) {
 	Com_Memset( &cm, 0, sizeof( cm ) );
 	CM_ClearLevelPatches();
+	CM_FreePatchBuilds();
 }
 
 /*
