@@ -1137,6 +1137,74 @@ static void CaseLodMix( void ) {
 	}
 }
 
+/* Is this model data from the current map's hunk? Not the last one's, which is
+   freed, nor the cache's own block, which the next map change overwrites. */
+static int FromHunk( const void *data ) {
+	int i;
+	for ( i = 0; i < numAllocs; i++ ) {
+		if ( allocs[i] == data ) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* Models carried from one map to the next by the cache, with no files to load them
+   from: LODs that share one model, and the kinds the cache does not keep. */
+static void CaseCache( void ) {
+	static const char *bases[] = { "models/test.md3", "models/test.mdc" };
+	model_t_ m, x;
+	qhandle_t h;
+	model_t *mod;
+	int i, lod, map;
+
+	r_cache->integer = r_cacheModels->integer = 1;
+	R_Hunk_Begin();
+	for ( i = 0; i < (int)ARRAY_LEN( bases ); i++ ) {
+		// LODs 1 and 2 are missing, so 1 to 3 are one model
+		ResetRenderer();
+		Build( &m, i ? K_MDC : K_MD3 );
+		AddFile( bases[i], m.data, m.length );
+		AddFile( i ? "models/test_3.mdc" : "models/test_3.md3", m.data, m.length );
+		h = Register( bases[i] );
+		for ( map = 0; map < 4; map++ ) {
+			mod = R_GetModelByHandle( h );
+			CHECK( h && mod->type == ( i ? MOD_MDC : MOD_MESH ) && mod->numLods == 4, "%s: map %d: handle %d lods %d", bases[i], map, h, mod->numLods );
+			for ( lod = 0; lod < 4; lod++ ) {
+				CHECK( FromHunk( mod->model.md3[lod] ), "%s: map %d: LOD %d is not this map's", bases[i], map, lod );
+			}
+			CHECK( mod->model.md3[0] != mod->model.md3[1] && mod->model.md3[1] == mod->model.md3[2] && mod->model.md3[2] == mod->model.md3[3],
+				   "%s: map %d: LODs 1 to 3 are one model", bases[i], map );
+			R_BackupModels();
+			ResetRenderer();
+			h = Register( bases[i] );
+		}
+	}
+	// an MDM is not kept. The next map has no such file, but one that loads in its place as an LOD
+	ResetRenderer();
+	BuildMDX( &x, 3 );
+	AddFile( "models/skel.mdx", x.data, x.length );
+	Register( "models/skel.mdx" );
+	Build( &m, K_MDM );
+	AddFile( "models/test.mdm", m.data, m.length );
+	CHECK( Register( "models/test.mdm" ), "the MDM loads" );
+	R_BackupModels();
+	ResetRenderer();
+	Build( &m, K_MDC );
+	AddFile( "models/test_1.mdc", m.data, m.length );
+	h = Register( "models/test.mdm" );
+	mod = R_GetModelByHandle( h );
+	for ( lod = 0; h && lod < mod->numLods; lod++ ) {
+		CHECK( !mod->model.md3[lod] || FromHunk( mod->model.md3[lod] ), "MDM: LOD %d of %d is the last map's", lod, mod->numLods );
+	}
+	for ( i = 0; i < tr.numModels; i++ ) {
+		CHECK( tr.models[i]->type == MOD_BAD || !tr.models[i]->model.md3[0] || FromHunk( tr.models[i]->model.md3[0] ), "model %d holds the last map's data", i );
+	}
+	r_cache->integer = r_cacheModels->integer = 0;
+	R_Hunk_End();
+	ResetRenderer();
+}
+
 /* the MD3/MDC loaders write through file offsets when they swap; check an overlap of
    shaders and triangles is refused before the shaderIndex store reaches a triangle */
 static void CaseOverlap( void ) {
@@ -1402,6 +1470,7 @@ static const struct {
 	{ "pairing", CasePairing },
 	{ "lodframes", CaseLodFrames },
 	{ "lodmix", CaseLodMix },
+	{ "cache", CaseCache },
 	{ "overlap", CaseOverlap },
 	{ "runtime", CaseRuntime },
 	{ "fuzz", CaseFuzz },

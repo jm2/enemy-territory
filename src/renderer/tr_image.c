@@ -2644,7 +2644,11 @@ image_t *R_FindCachedImage( const char *name, int hash ) {
 				ri.Error( ERR_DROP, "R_CreateImage: MAX_DRAWIMAGES hit\n" );
 			}
 
-			R_TouchImage( bImage );
+			// a generated image (*lightmap3) is not kept: it stays in the backup table,
+			// which is freed, so it must not be used here either
+			if ( !R_TouchImage( bImage ) ) {
+				return NULL;
+			}
 			return bImage;
 		}
 

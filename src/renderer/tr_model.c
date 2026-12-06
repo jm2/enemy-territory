@@ -2835,17 +2835,16 @@ qboolean R_FindCachedModel( const char *name, model_t *newmod ) {
 	mod = backupModels;
 	for ( i = 0; i < numBackupModels; i++, mod++ ) {
 		if ( !Q_strncmp( mod->name, name, sizeof( mod->name ) ) ) {
+			// not supported yet, and refused before the copy: R_BackupModels did not keep
+			// their data, so these point into the last map's hunk
+			if ( mod->type == MOD_MDS || mod->type == MOD_MDM || mod->type == MOD_MDX ) {
+				return qfalse;
+			}
 			// copy it to a new slot
 			index = newmod->index;
 			memcpy( newmod, mod, sizeof( model_t ) );
 			newmod->index = index;
 			switch ( mod->type ) {
-			case MOD_MDS:
-				return qfalse;  // not supported yet
-			case MOD_MDM:
-				return qfalse;  // not supported yet
-			case MOD_MDX:
-				return qfalse;  // not supported yet
 			case MOD_MESH:
 				for ( j = MD3_MAX_LODS - 1; j >= 0; j-- ) {
 					if ( j < mod->numLods && mod->model.md3[j] ) {
@@ -2855,7 +2854,8 @@ qboolean R_FindCachedModel( const char *name, model_t *newmod ) {
 							R_RegisterMD3Shaders( newmod, j );
 							R_CacheModelFree( mod->model.md3[j] );
 						} else {
-							newmod->model.md3[j] = mod->model.md3[j + 1];
+							// the copy just made, not the backup, which is overwritten at the next map
+							newmod->model.md3[j] = newmod->model.md3[j + 1];
 						}
 					}
 				}
@@ -2869,7 +2869,7 @@ qboolean R_FindCachedModel( const char *name, model_t *newmod ) {
 							R_RegisterMDCShaders( newmod, j );
 							R_CacheModelFree( mod->model.mdc[j] );
 						} else {
-							newmod->model.mdc[j] = mod->model.mdc[j + 1];
+							newmod->model.mdc[j] = newmod->model.mdc[j + 1];
 						}
 					}
 				}
