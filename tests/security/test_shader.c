@@ -153,7 +153,7 @@ void RB_StageIteratorVertexLitTexture( void ) {}
 void RB_StageIteratorLightmappedMultitexture( void ) {}
 void R_DecomposeSort( unsigned sort, int *e, shader_t **s, int *f, int *d, int *a ) { *s = NULL; }
 static int touched;
-qboolean R_TouchImage( image_t *inImage ) { touched += inImage == &white; return qtrue; }
+qboolean R_TouchImage( image_t *inImage ) { Check( inImage == &white, "only the shader's images are touched" ); touched++; return qtrue; }
 char *CopyString( const char *in ) { return strdup( in ); }
 void ( APIENTRY * qglActiveTextureARB )( GLenum texture );
 static int Cinematic( const char *n, int x, int y, int w, int h, int bits ) { return -1; }

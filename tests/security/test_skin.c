@@ -11,6 +11,7 @@ glconfig_t glConfig;
 glstate_t glState;
 refimport_t ri;
 static shader_t defaultShader, found;
+cvar_t *r_cacheShaders;
 static int fails, finds;
 static const char *fileText;
 
@@ -151,6 +152,25 @@ int main( int argc, char **argv ) {
 		skin = Register( "models/test/quoted.skin", text );
 		Check( skin && skin->numSurfaces == 2 && !strcmp( skin->surfaces[1]->name, "legs" ), "long quoted token bounded" );
 		printf( "skin: %d-character quoted token bounded\n", MAX_TOKEN_CHARS + 8 );
+	}
+
+	if ( Want( "cached" ) ) {
+		// the last map's images, by name: a file's is kept, a generated one is not
+		static image_t file, lightmap;
+		static cvar_t one = { .integer = 1 };
+		r_cacheShaders = &one;
+		strcpy( file.imgName, "textures/wall.tga" );
+		strcpy( lightmap.imgName, "*lightmap3" );
+		file.hash = 5;
+		lightmap.hash = 5;
+		file.next = &lightmap;
+		backupHashTable[5] = &file;
+		numBackupImages = 2;
+		Check( R_FindCachedImage( "*lightmap3", 5 ) == NULL && R_FindCachedImage( "*LightMap3", 5 ) == NULL, "a generated image is not carried over" );
+		Check( backupHashTable[5] == &file && file.next == &lightmap && !tr.numImages, "and stays in the backup table, to be freed" );
+		Check( R_FindCachedImage( "textures/wall.tga", 5 ) == &file && tr.numImages == 1 && tr.images[0] == &file, "a file's image is carried over" );
+		Check( hashTable[5] == &file && backupHashTable[5] == &lightmap, "and leaves the backup table" );
+		printf( "images: generated images are not carried over\n" );
 	}
 
 	if ( Want( "retail" ) ) {

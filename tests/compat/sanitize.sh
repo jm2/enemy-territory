@@ -56,8 +56,8 @@ disconnect
 wait 90
 quit
 C
-# A server the client has joined changes map: the renderer keeps its shader and
-# image cache across that, and across nothing the other scenarios do
+# A server the client has joined changes map: the renderer carries one map's shaders,
+# images and models over to the next, as nothing in the other scenarios does
 { cat <<'C'
 set rconPassword sanrcon
 connect 127.0.0.1:27960
@@ -162,7 +162,9 @@ for s in $SCEN; do
         maps) for m in battery fueldump goldrush oasis radar railgun; do
                   run "map_$m" MAP=$m PURE=1 SND=1 DEV=1 DRIVE=san_map.cfg LIMIT=300
               done ;;
-        rotate) run rotate MAP=oasis PURE=1 SND=1 DEV=1 RCON=sanrcon DRIVE=san_rotate.cfg LIMIT=900 ;;
+        rotate) run rotate MAP=oasis PURE=1 SND=1 DEV=1 RCON=sanrcon DRIVE=san_rotate.cfg LIMIT=900
+            loaded=$(grep -a -o "LOADING\.\.\.  - maps/[a-z]*" "$EV/rotate/client.log" | sed 's,.*/,,' | uniq | tr '\n' ' ')
+            [ "$loaded" = "oasis goldrush radar battery fueldump railgun oasis " ] || echo "MAPS NOT CHANGED: $loaded" ;;
         listen) run listen SV=0 DEV=1 SND=1 DRIVE=san_listen.cfg LIMIT=600 ;;
         dl) D=$(mktemp -d -p "${TMPDIR:-/var/tmp}")
             unzip -q -d "$D" "$R/base/legacy/legacy_v2.86.2.pk3" maps/oasis.script
