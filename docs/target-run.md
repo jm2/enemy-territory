@@ -127,7 +127,7 @@ quit
 ```
 
 Pass: `has joined the Allied team`, a second `CL_InitCGame` from the `vid_restart`,
-`Sys_ShutdownNetworking();` at the end of `etboot.log`, and a return to the Finder. The
+`Sys_Quit: exit` at the end of `etboot.log`, and a return to the Finder. The
 `echo` lines in `bringup.cfg` do not reach the log.
 
 ### 2. Fullscreen
