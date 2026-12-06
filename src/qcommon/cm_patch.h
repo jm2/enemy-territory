@@ -107,4 +107,21 @@ typedef struct {
 #define WRAP_POINT_EPSILON  0.1
 
 
+// a patch build the map preflight kept for the loader, in one malloc block
+typedef struct cPatchBuild_s {
+	struct cPatchBuild_s *next;     // in surface order
+	int surface;
+	int bytes;                      // of the whole block
+	vec3_t bounds[2];               // before the epsilon expansion
+	int blocks;                     // its share of c_totalPatchBlocks
+	qboolean hasDebugBlock;         // it met a degenerate block, the first one here
+	vec3_t debugBlockPoints[4];
+	int numPlanes;
+	patchPlane_t    *planes;        // both arrays follow this header
+	int numFacets;
+	facet_t *facets;
+} cPatchBuild_t;
+
+const char *CM_PreflightPatchCollide( cGrid_t *grid, int width, int height, vec3_t *points, int sizes[3], cPatchBuild_t **keep );
+struct patchCollide_s   *CM_PublishPatchBuild( const cPatchBuild_t *build );
 struct patchCollide_s   *CM_GeneratePatchCollide( int width, int height, vec3_t *points, qboolean addBevels );

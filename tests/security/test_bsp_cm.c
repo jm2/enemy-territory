@@ -17,6 +17,7 @@ cvar_t *Cvar_Get( const char *name, const char *value, int flags ) {
  * allocation past it drops the game as Hunk_Alloc does: halfway through the
  * load, with the file still open, unless the loader refused the map first. */
 static int budgetActive, budgetLeft;
+static int failHunkAlloc;         // drop at the next allocation, though the budget had room
 static unsigned int hunkCost;     // every allocation's cost, wrapping over a long run
 int Hunk_AllocationSize( int size ) {
 	return size < 0 || size > INT_MAX - 31 ? -1 : ( size + 31 ) & ~31;
@@ -30,7 +31,7 @@ int Hunk_MemoryRemaining( void ) {
 void *Hunk_Alloc( int size, ha_pref preference ) {
 	int cost = Hunk_AllocationSize( size );
 	(void)preference;
-	if ( cost < 0 || cost > Hunk_MemoryRemaining() ) {
+	if ( cost < 0 || cost > Hunk_MemoryRemaining() || failHunkAlloc ) {
 		Com_Error( ERR_DROP, "Hunk_Alloc failed on %i", cost );
 	}
 	if ( budgetActive ) {
@@ -164,6 +165,7 @@ static unsigned CollisionDigest( void ) {
 }
 
 static void LoaderReject( const char *name );
+static void KeptBuilds( const char *name, unsigned expected, unsigned int cost, int patches );
 
 /* A loaded map's hunk cost is exactly its budget: one byte less is refused. */
 static void BudgetBoundary( const char *name, int cost ) {
@@ -201,6 +203,7 @@ static int LoaderAccept( const char *name ) {
 				name, d, patches, cost, sourceSize );
 		BudgetBoundary( name, cost );
 		Check( CollisionDigest() == d, "the same collision map at its exact budget" );
+		KeptBuilds( name, d, cost, 0 );
 	}
 	return 1;
 }
@@ -308,6 +311,142 @@ static void B_SquashedPatch( void ) {
 static void FacetsPastMax( void ) { PatchGrid( 31, 31, 2, 32 ); }
 static void PlanesPastMax( void ) { PatchGrid( 31, 31, 3, 128 ); }
 
+/* ---- the preflight's patch builds, kept for the loader (Quake III #576) ---- */
+
+extern int cm_patchBuildLimit;
+size_t __sanitizer_get_current_allocated_bytes( void ) __attribute__( ( weak ) );
+static size_t LiveBytes( void ) {
+	// less TestHunk's own list, which grows with the hunk
+	return __sanitizer_get_current_allocated_bytes ? __sanitizer_get_current_allocated_bytes() - hunkCapacity * sizeof( *hunkBlocks ) : 0;
+}
+
+/* run.sh links with --wrap=malloc: fail every other malloc of one size. */
+static size_t failMallocSize;
+static int failMallocCount, failedMallocs;
+void *__real_malloc( size_t size );
+void *__wrap_malloc( size_t size ) {
+	if ( failMallocSize && size == failMallocSize && failMallocCount++ % 2 == 0 ) {
+		failedMallocs++;
+		return NULL;
+	}
+	return __real_malloc( size );
+}
+
+/* Load the map with room for every build, for none, and for only some, which
+ * must all give the same collision map from the same hunk blocks and leave the
+ * same memory allocated. */
+static void KeptBuilds( const char *name, unsigned expected, unsigned int cost, int patches ) {
+	static const int limits[] = { -1, 0, 1, 2048, 8192, 65536 };
+	int limit = cm_patchBuildLimit;
+	unsigned int i, hunk, zone, keptZone = 0;
+	size_t live, keptLive = 0;
+
+	for ( i = 0; i < sizeof( limits ) / sizeof( limits[0] ); i++ ) {
+		cm_patchBuildLimit = limits[i] < 0 ? limit : limits[i];
+		CM_ClearMap();
+		hunk = hunkCost;
+		zone = zoneCalls;
+		live = LiveBytes();
+		Check( LoaderTry( name ), "the map loads whatever its kept builds" );
+		live = LiveBytes() - live;
+		{
+			size_t loaded = LiveBytes();
+			clipMap_t map = cm;
+			CM_ClearMap();
+			Check( LiveBytes() == loaded, "a finished load left nothing for CM_ClearMap to free" );
+			cm = map;
+		}
+		zone = zoneCalls - zone;
+		Check( CollisionDigest() == expected, "the same collision map whatever builds are kept" );
+		Check( hunkCost - hunk == cost, "the same hunk blocks whatever builds are kept" );
+		if ( !i ) {
+			keptZone = zone;
+			keptLive = live;
+		} else {
+			Check( live == keptLive, "the load frees every build it kept" );
+			Check( zone >= keptZone, "a kept build is not built again" );
+		}
+		// none kept: every patch is built twice, in the preflight and the loader
+		if ( limits[i] >= 0 && limits[i] <= 1 && patches ) {
+			Check( zone == keptZone * 2, "every build of this map was kept, and none past the limit" );
+		}
+	}
+	cm_patchBuildLimit = limit;
+}
+
+/* Eight patches of one shape at different heights: their builds are the same
+ * size, but each is only right for its own surface. */
+#define NUM_STACKED 8
+static void B_StackedPatches( void ) {
+	unsigned int v, o;
+	int i, k;
+	PatchGrid( 3, 3, 1, 48 );
+	v = GrowLump( LUMP_DRAWVERTS, sizeof( drawVert_t ), 30 + ( NUM_STACKED - 1 ) * 9 );
+	o = GrowLump( LUMP_SURFACES, sizeof( dsurface_t ), NUM_SURFS + NUM_STACKED - 1 );
+	for ( k = 1; k < NUM_STACKED; k++ ) {
+		unsigned int to = v + ( 21 + k * 9 ) * sizeof( drawVert_t );
+		memcpy( source + to, source + v + 21 * sizeof( drawVert_t ), 9 * sizeof( drawVert_t ) );
+		for ( i = 0; i < 9; i++ ) {
+			Float( to + i * sizeof( drawVert_t ) + 8, k * 128.0f + ( i % 3 == 1 ? 48 : 0 ) );
+		}
+		memcpy( source + o + ( NUM_SURFS + k - 1 ) * sizeof( dsurface_t ), source + o + S_PATCH * sizeof( dsurface_t ), sizeof( dsurface_t ) );
+		SET( LUMP_SURFACES, dsurface_t, NUM_SURFS + k - 1, firstVert, 21 + k * 9 );
+	}
+}
+
+/* Builds the heap refused leave gaps, and the limit keeps exactly what fits. */
+static void KeptBuildsShort( const char *name, unsigned expected ) {
+	const patchCollide_t *pc = cm.surfaces[S_PATCH]->pc;
+	int bytes = sizeof( cPatchBuild_t ) + pc->numPlanes * sizeof( patchPlane_t ) + pc->numFacets * sizeof( facet_t );
+	int limit = cm_patchBuildLimit, i;
+	unsigned int zone, one;
+
+	zone = zoneCalls;
+	Check( LoaderTry( name ), "the stacked patches load" );
+	one = ( zoneCalls - zone ) / NUM_STACKED;
+	failMallocSize = bytes;
+	failMallocCount = failedMallocs = 0;
+	zone = zoneCalls;
+	Check( LoaderTry( name ) && CollisionDigest() == expected, "a map whose builds the heap refused is unchanged" );
+	failMallocSize = 0;
+	Check( failedMallocs == NUM_STACKED / 2 && zoneCalls - zone == one * ( NUM_STACKED + NUM_STACKED / 2 ), "a refused build is built again" );
+	for ( i = 0; i <= NUM_STACKED * 2; i++ ) {
+		// one byte short of, and exactly, each whole number of builds
+		int kept = ( i + 1 ) / 2 - ( i & 1 );
+		cm_patchBuildLimit = ( i + 1 ) / 2 * bytes - ( i & 1 );
+		zone = zoneCalls;
+		Check( LoaderTry( name ) && CollisionDigest() == expected, "a map past the kept build limit is unchanged" );
+		Check( zoneCalls - zone == one * ( 2 * NUM_STACKED - kept ), "exactly the builds that fit the limit are kept" );
+	}
+	cm_patchBuildLimit = limit;
+}
+
+/* A drop between the preflight and CMod_LoadPatches leaves the builds for the
+ * next load or CM_ClearMap, and a refused map leaves none. */
+static void KeptBuildsDropped( const char *name, unsigned expected, unsigned int cost ) {
+	size_t live;
+	int i;
+
+	for ( i = 0; i < 2; i++ ) {
+		CM_ClearMap();
+		live = LiveBytes();
+		failHunkAlloc = 1;
+		Check( !LoaderTry( name ), "the load drops after its preflight" );
+		failHunkAlloc = 0;
+		Check( !LiveBytes() || LiveBytes() > live, "the drop left the kept builds" );
+		if ( i ) {
+			budgetActive = 1;
+			budgetLeft = cost - 1;
+			Check( !LoaderTry( name ), "the next map is refused" );
+			budgetActive = 0;
+		} else {
+			CM_ClearMap();
+		}
+		Check( LiveBytes() == live, "the builds a drop left are freed" );
+	}
+	Check( LoaderTry( name ) && CollisionDigest() == expected, "a load after the drop is unchanged" );
+}
+
 typedef struct {
 	const char *name;
 	void ( *mutate )( void );
@@ -325,6 +464,7 @@ static const budgetCase_t budgetCases[] = {
 	{ "hunk budget: 129x3 patch", B_WidePatch, NULL },
 	{ "hunk budget: 15x15 bumpy patch", B_BumpyPatch, NULL },
 	{ "patch segment on a line, as in ET 2.60", B_SquashedPatch, NULL },
+	{ "kept builds: stacked patches", B_StackedPatches, NULL },
 	{ "31x31 patch past MAX_FACETS", FacetsPastMax, "MAX_FACETS" },
 	{ "31x31 patch past MAX_PATCH_PLANES", PlanesPastMax, "MAX_PATCH_PLANES" },
 };
@@ -353,6 +493,12 @@ static void BudgetCase( const budgetCase_t *c ) {
 	printf( "    %u hunk bytes, %d patches\n", cost, patches );
 	BudgetBoundary( "maps/budget.bsp", cost );
 	Check( CollisionDigest() == d, "the same collision map at its exact budget" );
+	KeptBuilds( "maps/budget.bsp", d, cost, patches );
+	KeptBuildsDropped( "maps/budget.bsp", d, cost );
+	if ( c->mutate == B_StackedPatches ) {
+		Check( patches == NUM_STACKED, "every stacked patch generated" );
+		KeptBuildsShort( "maps/budget.bsp", d );
+	}
 	if ( c->mutate == B_HighestArea ) {
 		Check( cm.numAreas == MAX_MAP_AREA_BYTES * 8, "the full portal matrix was allocated" );
 	} else if ( c->mutate == B_NoVis ) {
@@ -370,7 +516,7 @@ static void BudgetCase( const budgetCase_t *c ) {
 		Check( cm.surfaces[S_PATCH]->pc->numFacets > 64, "a patch of many facets" );
 	} else if ( c->mutate == B_SquashedPatch ) {
 		printf( "    %d facets, %d planes\n", cm.surfaces[S_PATCH]->pc->numFacets, cm.surfaces[S_PATCH]->pc->numPlanes );
-		Check( cm.surfaces[S_PATCH]->pc->numFacets >= 1, "the flat segment's facets are kept" );
+		Check( cm.surfaces[S_PATCH]->pc->numFacets >= 1, "the rest of the patch is kept" );
 	}
 }
 

@@ -1304,13 +1304,22 @@ CM_CopyPatchCollide
 Publishes a complete build, in the old allocation order.
 ==================
 */
-static void CM_CopyPatchCollide( patchCollide_t *pf ) {
-	pf->numPlanes = numPlanes;
-	pf->numFacets = numFacets;
-	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ), h_high );
-	Com_Memcpy( pf->facets, facets, numFacets * sizeof( *pf->facets ) );
-	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ), h_high );
-	Com_Memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
+static void CM_CopyPatchCollide( patchCollide_t *pf, const patchPlane_t *fromPlanes, int planeCount, const facet_t *fromFacets, int facetCount ) {
+	pf->numPlanes = planeCount;
+	pf->numFacets = facetCount;
+	pf->facets = Hunk_Alloc( facetCount * sizeof( *pf->facets ), h_high );
+	Com_Memcpy( pf->facets, fromFacets, facetCount * sizeof( *pf->facets ) );
+	pf->planes = Hunk_Alloc( planeCount * sizeof( *pf->planes ), h_high );
+	Com_Memcpy( pf->planes, fromPlanes, planeCount * sizeof( *pf->planes ) );
+
+	// expand by one unit for epsilon purposes
+	pf->bounds[0][0] -= 1;
+	pf->bounds[0][1] -= 1;
+	pf->bounds[0][2] -= 1;
+
+	pf->bounds[1][0] += 1;
+	pf->bounds[1][1] += 1;
+	pf->bounds[1][2] += 1;
 }
 
 
@@ -1365,25 +1374,66 @@ static const char *CM_RefinePatchGrid( cGrid_t *grid, int width, int height, vec
 
 /*
 ===================
-CM_ValidatePatchCollideAllocations
+CM_KeepPatchBuild
 
-Runs the refinement and the plane and facet build on a scratch grid, as
-CMod_LoadPatches will, and gives the sizes of the three hunk blocks
-CM_GeneratePatchCollide then takes (Q3A 8ee4b726, 7cc5d385). Changes no
-collision state: the build counters and the debug block are put back.
-sizes is written only on success.
+Copies the build in the scratch arrays, with everything else
+CM_GeneratePatchCollide takes from its grid, into one block. NULL when there
+is no memory for it: the loader then builds the patch again.
 ===================
 */
-const char *CM_ValidatePatchCollideAllocations( int width, int height, vec3_t *points, int sizes[3] ) {
-	cGrid_t *grid;
+static cPatchBuild_t *CM_KeepPatchBuild( const cGrid_t *grid ) {
+	cPatchBuild_t *build;
+	int i, j, bytes;
+
+	// at most MAX_PATCH_PLANES and MAX_FACETS, so the sum cannot overflow
+	bytes = sizeof( *build ) + numPlanes * sizeof( patchPlane_t ) + numFacets * sizeof( facet_t );
+	build = malloc( bytes );
+	if ( !build ) {
+		return NULL;
+	}
+	build->next = NULL;
+	build->surface = -1;
+	build->bytes = bytes;
+	ClearBounds( build->bounds[0], build->bounds[1] );
+	for ( i = 0 ; i < grid->width ; i++ ) {
+		for ( j = 0 ; j < grid->height ; j++ ) {
+			AddPointToBounds( grid->points[i][j], build->bounds[0], build->bounds[1] );
+		}
+	}
+	build->blocks = ( grid->width - 1 ) * ( grid->height - 1 );
+	build->hasDebugBlock = debugBlock;
+	Com_Memcpy( build->debugBlockPoints, debugBlockPoints, sizeof( build->debugBlockPoints ) );
+	build->numPlanes = numPlanes;
+	build->numFacets = numFacets;
+	build->planes = (patchPlane_t *)( build + 1 );
+	build->facets = (facet_t *)( build->planes + numPlanes );
+	Com_Memcpy( build->planes, planes, numPlanes * sizeof( patchPlane_t ) );
+	Com_Memcpy( build->facets, facets, numFacets * sizeof( facet_t ) );
+	return build;
+}
+
+/*
+===================
+CM_PreflightPatchCollide
+
+Runs the refinement and the plane and facet build on the caller's scratch
+grid, as CMod_LoadPatches will, and gives the sizes of the three hunk blocks
+CM_GeneratePatchCollide then takes (Q3A 8ee4b726, 7cc5d385). Changes no
+collision state: the build counters and the debug block are put back.
+sizes is written only on success. With keep, a good build is also returned
+for CM_PublishPatchBuild (Quake III #576), or NULL when memory ran short.
+===================
+*/
+const char *CM_PreflightPatchCollide( cGrid_t *grid, int width, int height, vec3_t *points, int sizes[3], cPatchBuild_t **keep ) {
 	const char *error;
 	int savedPlanes = numPlanes, savedFacets = numFacets;
 	qboolean savedBlock = debugBlock;
 	vec3_t savedBlockPoints[4];
 
-	grid = malloc( sizeof( *grid ) );
-	if ( !grid ) {
-		return "collision patch preflight allocation failed";
+	if ( keep ) {
+		*keep = NULL;
+		// clear, so a kept build records the first degenerate block it meets
+		debugBlock = qfalse;
 	}
 	Com_Memcpy( savedBlockPoints, debugBlockPoints, sizeof( savedBlockPoints ) );
 	error = CM_RefinePatchGrid( grid, width, height, points );
@@ -1395,16 +1445,14 @@ const char *CM_ValidatePatchCollideAllocations( int width, int height, vec3_t *p
 		sizes[1] = numFacets * sizeof( facet_t );
 		sizes[2] = numPlanes * sizeof( patchPlane_t );
 	}
+	if ( !error && keep ) {
+		*keep = CM_KeepPatchBuild( grid );
+	}
 	numPlanes = savedPlanes;
 	numFacets = savedFacets;
 	debugBlock = savedBlock;
 	Com_Memcpy( debugBlockPoints, savedBlockPoints, sizeof( savedBlockPoints ) );
-	free( grid );
 	return error;
-}
-
-const char *CM_ValidatePatchCollide( int width, int height, vec3_t *points ) {
-	return CM_ValidatePatchCollideAllocations( width, height, points, NULL );
 }
 
 /*
@@ -1445,17 +1493,34 @@ struct patchCollide_s *CM_GeneratePatchCollide( int width, int height, vec3_t *p
 	c_totalPatchBlocks += ( grid.width - 1 ) * ( grid.height - 1 );
 
 	// publish the planes and facets built above
-	CM_CopyPatchCollide( pf );
+	CM_CopyPatchCollide( pf, planes, numPlanes, facets, numFacets );
 
-	// expand by one unit for epsilon purposes
-	pf->bounds[0][0] -= 1;
-	pf->bounds[0][1] -= 1;
-	pf->bounds[0][2] -= 1;
+	return pf;
+}
 
-	pf->bounds[1][0] += 1;
-	pf->bounds[1][1] += 1;
-	pf->bounds[1][2] += 1;
+/*
+===================
+CM_PublishPatchBuild
 
+CM_GeneratePatchCollide for a build the preflight kept: the same hunk blocks
+in the same order, with the same contents and side effects. The build still
+belongs to the caller.
+===================
+*/
+struct patchCollide_s *CM_PublishPatchBuild( const cPatchBuild_t *build ) {
+	patchCollide_t  *pf;
+
+	pf = Hunk_Alloc( sizeof( *pf ), h_high );
+	VectorCopy( build->bounds[0], pf->bounds[0] );
+	VectorCopy( build->bounds[1], pf->bounds[1] );
+
+	c_totalPatchBlocks += build->blocks;
+	if ( build->hasDebugBlock && !debugBlock ) {
+		debugBlock = qtrue;
+		Com_Memcpy( debugBlockPoints, build->debugBlockPoints, sizeof( debugBlockPoints ) );
+	}
+
+	CM_CopyPatchCollide( pf, build->planes, build->numPlanes, build->facets, build->numFacets );
 	return pf;
 }
 
