@@ -510,7 +510,8 @@ them for the next load or CM_ClearMap to free.
 
 The builds come from the application heap, beside the hunk, and a hostile
 map's are otherwise bounded only by the hunk: past this total the loader
-builds the rest of the patches again (Quake III #576).
+builds the rest of the patches again (Quake III #576). The grid, and one
+build while it is checked against the total, come on top, about 0.6 MB.
 =================
 */
 #define CM_MAX_PATCH_BUILD_BYTES ( 2 * 1024 * 1024 )

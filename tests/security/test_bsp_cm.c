@@ -17,7 +17,7 @@ cvar_t *Cvar_Get( const char *name, const char *value, int flags ) {
  * allocation past it drops the game as Hunk_Alloc does: halfway through the
  * load, with the file still open, unless the loader refused the map first. */
 static int budgetActive, budgetLeft;
-static int failHunkAlloc;         // drop at the next allocation, though the budget had room
+static int failHunkAlloc;         // drop at this allocation from now, though the budget had room
 static unsigned int hunkCost;     // every allocation's cost, wrapping over a long run
 int Hunk_AllocationSize( int size ) {
 	return size < 0 || size > INT_MAX - 31 ? -1 : ( size + 31 ) & ~31;
@@ -31,7 +31,7 @@ int Hunk_MemoryRemaining( void ) {
 void *Hunk_Alloc( int size, ha_pref preference ) {
 	int cost = Hunk_AllocationSize( size );
 	(void)preference;
-	if ( cost < 0 || cost > Hunk_MemoryRemaining() || failHunkAlloc ) {
+	if ( cost < 0 || cost > Hunk_MemoryRemaining() || ( failHunkAlloc && !--failHunkAlloc ) ) {
 		Com_Error( ERR_DROP, "Hunk_Alloc failed on %i", cost );
 	}
 	if ( budgetActive ) {
@@ -323,8 +323,12 @@ static size_t LiveBytes( void ) {
 /* run.sh links with --wrap=malloc: fail every other malloc of one size. */
 static size_t failMallocSize;
 static int failMallocCount, failedMallocs;
+static int failGridMalloc;
 void *__real_malloc( size_t size );
 void *__wrap_malloc( size_t size ) {
+	if ( failGridMalloc && size == sizeof( cGrid_t ) ) {
+		return NULL;
+	}
 	if ( failMallocSize && size == failMallocSize && failMallocCount++ % 2 == 0 ) {
 		failedMallocs++;
 		return NULL;
@@ -447,6 +451,40 @@ static void KeptBuildsDropped( const char *name, unsigned expected, unsigned int
 	Check( LoaderTry( name ) && CollisionDigest() == expected, "a load after the drop is unchanged" );
 }
 
+/* A drop at each of the load's own allocations, in CMod_LoadPatches with some
+ * builds published too: what is left is freed, and only once. */
+static void KeptBuildsDroppedAnywhere( const char *name, unsigned expected ) {
+	size_t live;
+	int i, j, blocks;
+
+	for ( i = 1; ; i++ ) {
+		CM_ClearMap();
+		live = LiveBytes();
+		blocks = hunkCount;
+		failHunkAlloc = i;
+		if ( LoaderTry( name ) ) {
+			break;
+		}
+		CM_ClearMap();
+		// the hunk is cleared after a drop: the blocks this load took
+		for ( j = blocks; j < hunkCount; j++ ) {
+			free( hunkBlocks[j] );
+		}
+		hunkCount = blocks;
+		Check( LiveBytes() == live, "a drop anywhere in the load leaves no build behind" );
+	}
+	failHunkAlloc = 0;
+	Check( i > 20 && CollisionDigest() == expected, "the load that was not dropped is unchanged" );
+}
+
+/* No memory for the scratch grid refuses the map, like any other preflight. */
+static void NoGrid( const char *name ) {
+	failGridMalloc = 1;
+	LoaderReject( name );
+	failGridMalloc = 0;
+	Check( strstr( lastError, "preflight allocation failed" ) != NULL, "refused for its scratch grid" );
+}
+
 typedef struct {
 	const char *name;
 	void ( *mutate )( void );
@@ -498,6 +536,9 @@ static void BudgetCase( const budgetCase_t *c ) {
 	if ( c->mutate == B_StackedPatches ) {
 		Check( patches == NUM_STACKED, "every stacked patch generated" );
 		KeptBuildsShort( "maps/budget.bsp", d );
+		KeptBuildsDroppedAnywhere( "maps/budget.bsp", d );
+		NoGrid( "maps/budget.bsp" );
+		Check( cm_patchBuildLimit == 2 * 1024 * 1024, "at most 2 MB of builds are kept" );
 	}
 	if ( c->mutate == B_HighestArea ) {
 		Check( cm.numAreas == MAX_MAP_AREA_BYTES * 8, "the full portal matrix was allocated" );
