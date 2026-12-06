@@ -120,8 +120,12 @@ int Com_HashKey( char *string, int maxlen ) {
 static void *allocs[65536];
 static int numAllocs;
 
+static int failHunkAlloc;      // drop at this allocation from now
 static void *StubHunkAlloc( int size, ha_pref pref ) {
 	void *p;
+	if ( failHunkAlloc && !--failHunkAlloc ) {
+		Com_Error( ERR_DROP, "Hunk_Alloc failed" );
+	}
 	if ( size < 0 || numAllocs == (int)ARRAY_LEN( allocs ) ) {
 		Com_Error( ERR_FATAL, "bad hunk allocation %d", size );
 	}
@@ -1180,25 +1184,94 @@ static void CaseCache( void ) {
 			h = Register( bases[i] );
 		}
 	}
-	// an MDM is not kept. The next map has no such file, but one that loads in its place as an LOD
+	// an MDM or MDX is not kept. The next map has no such file, but one that loads in its place as an LOD
+	for ( i = 0; i < 2; i++ ) {
+		static const char *kinds[] = { "models/test.mdm", "models/skel.mdx" };
+		ResetRenderer();
+		BuildMDX( &x, 3 );
+		AddFile( "models/skel.mdx", x.data, x.length );
+		CHECK( Register( "models/skel.mdx" ), "the MDX loads" );
+		Build( &m, K_MDM );
+		AddFile( "models/test.mdm", m.data, m.length );
+		CHECK( Register( "models/test.mdm" ), "the MDM loads" );
+		R_BackupModels();
+		ResetRenderer();
+		Build( &m, K_MDC );
+		AddFile( i ? "models/skel_1.mdc" : "models/test_1.mdc", m.data, m.length );
+		h = Register( kinds[i] );
+		mod = R_GetModelByHandle( h );
+		CHECK( h && mod->type == MOD_MDC && mod->numLods == 2, "%s: its LOD loads: handle %d type %d lods %d", kinds[i], h, mod->type, mod->numLods );
+		for ( lod = 0; h && lod < mod->numLods; lod++ ) {
+			CHECK( FromHunk( mod->model.md3[lod] ), "%s: LOD %d of %d is the last map's", kinds[i], lod, mod->numLods );
+		}
+	}
+
+	// an error partway through copying a model out of the cache, at each allocation: the
+	// next change must not copy what it left from the cache's block, now another model's
+	for ( map = 1; map < 8; map++ ) {
+		volatile int dropped = 0;
+		ResetRenderer();
+		Build( &m, K_MDC );
+		for ( i = 0; i < 2; i++ ) {
+			AddFile( i ? "models/b.mdc" : "models/a.mdc", m.data, m.length );
+			AddFile( i ? "models/b_1.mdc" : "models/a_1.mdc", m.data, m.length );
+		}
+		CHECK( Register( "models/a.mdc" ) && Register( "models/b.mdc" ), "both models load" );
+		R_BackupModels();
+		ResetRenderer();
+		CHECK( Register( "models/b.mdc" ), "b comes from the cache" );
+		errorArmed = 1;
+		if ( !setjmp( errorJump ) ) {
+			failHunkAlloc = map;
+			RE_RegisterModel( "models/a.mdc" );
+		} else {
+			dropped = 1;
+		}
+		errorArmed = failHunkAlloc = 0;
+		for ( i = 0; i < tr.numModels; i++ ) {
+			mod = tr.models[i];
+			CHECK( mod->type == MOD_BAD || FromHunk( mod->model.md3[0] ), "error at %d: model %d of type %d points into the cache", map, i, mod->type );
+		}
+		R_BackupModels();
+		if ( !dropped ) {
+			break;
+		}
+	}
+	CHECK( map == 4, "the model, then its two LODs, then no more allocations: %d", map );
+
+	// a model an error stopped loading has a type and data but no LODs yet
 	ResetRenderer();
-	BuildMDX( &x, 3 );
-	AddFile( "models/skel.mdx", x.data, x.length );
-	Register( "models/skel.mdx" );
-	Build( &m, K_MDM );
-	AddFile( "models/test.mdm", m.data, m.length );
-	CHECK( Register( "models/test.mdm" ), "the MDM loads" );
+	Build( &m, K_MD3 );
+	AddFile( "models/test.md3", m.data, m.length );
+	h = Register( "models/test.md3" );
+	R_GetModelByHandle( h )->numLods = 0;
 	R_BackupModels();
 	ResetRenderer();
-	Build( &m, K_MDC );
-	AddFile( "models/test_1.mdc", m.data, m.length );
-	h = Register( "models/test.mdm" );
-	mod = R_GetModelByHandle( h );
-	for ( lod = 0; h && lod < mod->numLods; lod++ ) {
-		CHECK( !mod->model.md3[lod] || FromHunk( mod->model.md3[lod] ), "MDM: LOD %d of %d is the last map's", lod, mod->numLods );
-	}
-	for ( i = 0; i < tr.numModels; i++ ) {
-		CHECK( tr.models[i]->type == MOD_BAD || !tr.models[i]->model.md3[0] || FromHunk( tr.models[i]->model.md3[0] ), "model %d holds the last map's data", i );
+	CHECK( !Register( "models/test.md3" ), "half a model is not kept" );
+
+	// more models than the cache holds: those that fit are kept, to the byte
+	for ( i = 0; i < 2; i++ ) {
+		extern int hunkmaxsize;
+		int max = hunkmaxsize, size;
+		ResetRenderer();
+		Build( &m, K_MDC );
+		AddFile( "models/a.mdc", m.data, m.length );
+		AddFile( "models/b.mdc", m.data, m.length );
+		h = Register( "models/a.mdc" );
+		Register( "models/b.mdc" );
+		size = ( R_GetModelByHandle( h )->model.mdc[0]->ofsEnd + 31 ) & ~31;
+		R_BackupModels();       // empties the block, so that the next starts at 0
+		hunkmaxsize = size * 2 - i;
+		errorArmed = 1;
+		if ( !setjmp( errorJump ) ) {
+			R_BackupModels();
+		} else {
+			CHECK( 0, "models past the cache's block drop the game: %s", lastMessage );
+		}
+		errorArmed = 0;
+		hunkmaxsize = max;
+		ResetRenderer();
+		CHECK( Register( "models/a.mdc" ) && ( Register( "models/b.mdc" ) != 0 ) == !i, "%d byte short of room for both, only the first is kept", i );
 	}
 	r_cache->integer = r_cacheModels->integer = 0;
 	R_Hunk_End();

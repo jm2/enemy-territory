@@ -2690,6 +2690,35 @@ void R_PurgeModels( int count ) {
 
 /*
 ===============
+R_CanBackupModel
+
+A mesh the cache can keep: loaded to the end, where an error partway leaves it
+with no LODs but a type and data, and no larger than what is left of the
+cache's block, which R_Hunk_Alloc would otherwise drop the game over, in the
+middle of shutting the renderer down for the next map.
+===============
+*/
+static qboolean R_CanBackupModel( const model_t *mod ) {
+	int j, size = 0;
+
+	if ( mod->type != MOD_MESH && mod->type != MOD_MDC ) {
+		return qtrue;       // nothing of it is copied
+	}
+	if ( mod->numLods < 1 || mod->numLods > MD3_MAX_LODS ) {
+		return qfalse;
+	}
+	for ( j = mod->numLods - 1; j >= 0; j-- ) {
+		// md3 and mdc are one union, but ofsEnd is not at one place in both
+		if ( !mod->model.md3[j] || ( j < mod->numLods - 1 && mod->model.md3[j] == mod->model.md3[j + 1] ) ) {
+			continue;
+		}
+		size += ( ( mod->type == MOD_MESH ? mod->model.md3[j]->ofsEnd : mod->model.mdc[j]->ofsEnd ) + 31 ) & ~31;
+	}
+	return size <= hunkmaxsize - cursize;
+}
+
+/*
+===============
 R_BackupModels
 ===============
 */
@@ -2713,7 +2742,7 @@ void R_BackupModels( void ) {
 	for ( i = 0; i < tr.numModels; i++ ) {
 		mod = tr.models[i];
 
-		if ( mod->type && mod->type != MOD_BRUSH && mod->type != MOD_MDS ) {
+		if ( mod->type && mod->type != MOD_BRUSH && mod->type != MOD_MDS && R_CanBackupModel( mod ) ) {
 			memcpy( modBack, mod, sizeof( *mod ) );
 			switch ( mod->type ) {
 			case MOD_MESH:
@@ -2844,6 +2873,9 @@ qboolean R_FindCachedModel( const char *name, model_t *newmod ) {
 			index = newmod->index;
 			memcpy( newmod, mod, sizeof( model_t ) );
 			newmod->index = index;
+			// until its data is its own: an error below must not leave a model that
+			// points into the cache's block for R_BackupModels to copy from
+			newmod->type = MOD_BAD;
 			switch ( mod->type ) {
 			case MOD_MESH:
 				for ( j = MD3_MAX_LODS - 1; j >= 0; j-- ) {
@@ -2878,6 +2910,7 @@ qboolean R_FindCachedModel( const char *name, model_t *newmod ) {
 				break; // MOD_BAD MOD_BRUSH
 			}
 
+			newmod->type = mod->type;
 			mod->type = MOD_BAD;    // don't try and purge it later
 			mod->name[0] = 0;
 			return qtrue;
