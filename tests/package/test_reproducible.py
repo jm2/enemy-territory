@@ -479,6 +479,61 @@ class InstallImageReproducibilityTests(unittest.TestCase):
             self.assertEqual(status, 0, stderr)
         return image
 
+    # package_mac.sh's own image(), on a small tree
+    def package_image(self, directory, zone, break_set_dates=None):
+        directory.mkdir(parents=True)
+        pef, (app, double) = ReproducibleDateTests().write_outputs(directory / "build", 0xD0000000)
+        with with_source_date_epoch(str(self.SOURCE_DATE_EPOCH)):
+            self.assertEqual(run_mac_app("finalize", "--pef", pef, app, double)[0], 0)
+        folder = directory / "content" / "Enemy Territory"
+        (folder / "etmain").mkdir(parents=True)
+        (folder / "etmain" / "pak0.pk3").write_bytes(b"pak" * 5000)
+        shutil.copy(directory / "build" / "ET.ad", folder / "ET")
+        shutil.copy(double, folder / "%ET")
+        (directory / "mapping").write_text(MAPPING)
+        script = (REPO / "scripts" / "package_mac.sh").read_text()
+        functions = [script[script.index(name):].split("\n}\n", 1)[0] + "\n}\n"
+                     for name in ("volume_state() {", "image() {")]
+        # image() calls mac_app.py where it runs: a copy, which a test may break
+        tool = (REPO / "mac_app.py").read_text()
+        for old, new in break_set_dates or ():
+            self.assertEqual(tool.count(old), 1, old)
+            tool = tool.replace(old, new)
+        (directory / "mac_app.py").write_text(tool)
+        return subprocess.run(
+            ["bash", "-c", "set -euo pipefail\nfail() { echo \"$1\" >&2; exit 1; }\n" + "".join(functions)
+             + 'image "Enemy Territory" content ET_Install.img'],
+            cwd=directory, capture_output=True, text=True,
+            env=dict(os.environ, TZ=zone, MKISOFS=GENISOIMAGE, MAPPING="mapping", APP="build/ET",
+                     SOURCE_DATE_EPOCH=str(self.SOURCE_DATE_EPOCH)))
+
+    def test_package_images_made_anywhere_are_identical(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        images = []
+        for name, zone in (("one", "Pacific/Auckland"), ("a/second/checkout", "America/New_York")):
+            result = self.package_image(root / name, zone)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            images.append(root / name / "ET_Install.img")
+            time.sleep(1.1)
+        if not filecmp.cmp(*images, shallow=False):
+            self.fail("package_mac.sh's images differ:\n" + describe_differences(*images))
+
+    def test_a_bad_write_fails_the_package(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        dates = "HFS_MDB_DATES = (0x02, 0x06, 0x40)"
+        records = "HFS_FILE_RECORD: (44, 48, 52)}"
+        slack = "yield start + low - position, position + length - low"
+        for name, change in (
+                ("the volume's file count", [(dates, "HFS_MDB_DATES = (0x02, 0x06, 0x0C, 0x40)")]),
+                ("a file's extents", [(records, "HFS_FILE_RECORD: (44, 48, 52, 74)}")]),
+                ("a file's type", [(records, "HFS_FILE_RECORD: (4, 44, 48, 52)}")]),
+                ("the resource fork's last byte",
+                 [(slack, "yield start + low - position - (logical_at == 36), "
+                          "position + length - low + (logical_at == 36)")])):
+            with self.subTest(write=name):
+                result = self.package_image(root / name.replace("'", ""), "UTC", change)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+
     def test_every_iso9660_directory_record_gets_the_date(self):
         # Staged without set-dates, so the files' and folders' own times reach
         # the ISO side; set-dates on the image must replace every one.

@@ -27,7 +27,7 @@ done
 # come from SOURCE_DATE_EPOCH. A caller's value wins; otherwise it is the last commit's time,
 # so every clean build of a commit gives the same bytes. Not a git checkout: the clock, as before.
 if [ -z "${SOURCE_DATE_EPOCH:-}" ] && [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then
-    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || true)
+    SOURCE_DATE_EPOCH=$(git log -1 --no-show-signature --format=%ct 2>/dev/null || true)
 fi
 if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
     export SOURCE_DATE_EPOCH

@@ -77,15 +77,43 @@ cat > "$MAPPING" <<'M'
 .txt Raw 'ttxt' 'TEXT' "Enemy Territory Parameters"
 M
 
-# The image records each file's time, and genisoimage stamps the volume with the time it runs
-# and leaves uninitialized memory in the slack after each fork, its own command line included.
-# set-dates writes SOURCE_DATE_EPOCH over the dates, before and after, and zeroes the slack; with
-# SOURCE_DATE_EPOCH unset it does nothing. TZ: the ISO side's dates must not follow the host's zone.
+# The volume's own records but for their dates: what set-dates must leave alone
+volume_state() { # image
+    python3 -I -B - "$PWD" "$1" <<'V'
+import hashlib, struct, sys
+sys.path.insert(0, sys.argv[1])
+import mac_app
+# HFS's record types: length and the offsets of the dates (Inside Macintosh: Files)
+RECORDS = {1: (70, (10, 14, 18)), 2: (102, (44, 48, 52)), 3: (46, ()), 4: (46, ())}
+def undated(blob, dates):
+    blob = bytearray(blob)
+    for offset in dates:
+        blob[offset:offset + 4] = bytes(4)
+    return bytes(blob)
+state = hashlib.sha256()
+with open(sys.argv[2], "rb") as stream:
+    stream.seek(1024)
+    state.update(undated(stream.read(512), (0x02, 0x06, 0x40)))
+    for offset, parent, name, record in mac_app._HfsVolume(sys.argv[2], stream).leaf_records():
+        length, dates = RECORDS[record[0]]
+        state.update(b"%d %d %r" % (offset, parent, name.encode()) + undated(record[:length], dates))
+print(state.hexdigest())
+V
+}
+
+# genisoimage stamps the image with the files' times and the time it runs, and leaves uninitialized
+# memory in the slack after each fork, its own command line included. set-dates writes
+# SOURCE_DATE_EPOCH over the dates and zeroes the slack, and does nothing when that is unset. It
+# writes inside a finished volume, the only way onto a Mac, so check that it did no more: the
+# volume's records, the application's two forks against ET.bin, and the data below.
 image() { # volume, staging tree, output
-    python3 -B mac_app.py set-dates "$2"
-    TZ=UTC "$MKISOFS" -quiet -hfs -double -map "$MAPPING" -o "$3" -V "$1" "$2"
+    local before after
+    "$MKISOFS" -quiet -hfs -double -map "$MAPPING" -o "$3" -V "$1" "$2"
+    before=$(volume_state "$3")
     python3 -B mac_app.py set-dates "$3"
-    python3 -B mac_app.py verify --creator WfET --hfs-name ET --pef "$APP.pef" "$3"
+    after=$(volume_state "$3")
+    [ "$before" = "$after" ] || fail "set-dates changed more than dates in $3"
+    python3 -B mac_app.py verify --creator WfET --hfs-name ET --pef "$APP.pef" "$3" "$APP.bin"
 }
 image "Enemy Territory" "$CONTENT" "$RELEASE/ET_Install.img"
 

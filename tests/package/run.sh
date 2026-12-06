@@ -50,6 +50,14 @@ for layout in src/build out; do
         echo "FAIL: the prefix map probe proves nothing ($layout)"; fails=1
     fi
 done
-grep -q 'include(cmake/EtPrefixMap.cmake)' "$ROOT/CMakeLists.txt" || { echo "FAIL: CMakeLists.txt has no prefix map"; fails=1; }
+grep -q '^ *include(cmake/EtPrefixMap.cmake)' "$ROOT/CMakeLists.txt" || { echo "FAIL: CMakeLists.txt has no prefix map"; fails=1; }
+# build_mac.sh hands the build the commit's time, or the caller's; a stub cmake stops it there
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "${SOURCE_DATE_EPOCH-unset}" > "%s/epoch"\nexit 3\n' "$T" > "$T/bin/cmake"
+chmod +x "$T/bin/cmake"
+epoch() { rm -f "$T/epoch"; (cd "$T" && env "$@" PATH="$T/bin:$PATH" "$ROOT/build_mac.sh" >/dev/null 2>&1); cat "$T/epoch"; }
+commit=$(git -C "$ROOT" log -1 --no-show-signature --format=%ct 2>/dev/null || echo unset)
+[ "$(epoch -u SOURCE_DATE_EPOCH)" = "$commit" ] || { echo "FAIL: build_mac.sh does not use the commit's time"; fails=1; }
+[ "$(epoch SOURCE_DATE_EPOCH=12345)" = 12345 ] || { echo "FAIL: build_mac.sh ignores SOURCE_DATE_EPOCH"; fails=1; }
 [ "$fails" = 0 ] && echo "package checks passed"
 exit "$fails"
