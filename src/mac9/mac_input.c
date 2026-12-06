@@ -280,6 +280,7 @@ void Sys_ShutdownInput( void ) {
 	if ( !inputActive ) {
 		return;
 	}
+	Sys_ResumeInput();	// quitting from the background: don't leave ISp suspended
 	ShowCursor();
 	ISpShutdown();
 	inputActive = qfalse;

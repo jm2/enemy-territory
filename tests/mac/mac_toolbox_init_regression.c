@@ -5,8 +5,11 @@
  * to rely on libRetroConsole, whose first printf ran InitGraf, InitFonts,
  * InitWindows and InitMenus.  main must now run id's InitMacStuff sequence
  * (MaxApplZone, MoreMasters, InitGraf, InitFonts, FlushEvents, InitWindows,
- * InitMenus, TEInit, InitDialogs, InitCursor) before it writes anything, calls
- * any Sys_* function or reads the keyboard with GetKeys.
+ * InitMenus, TEInit, InitDialogs, InitCursor) before it opens the console
+ * window or reads the keyboard with GetKeys.  Between MoreMasters and InitGraf it
+ * starts the boot log, which needs no Toolbox, because a real G4 froze with the
+ * menu bar cleared and left no log.  A Sys_Error that early initializes the
+ * Toolbox for its alert.
  *
  * #10: the console window opens only when output is wanted (viewlog, the
  * Shift prompt at launch, or errors on stderr).  Default startup must not open
@@ -114,7 +117,6 @@ void Sys_ConsoleDraw( GrafPtr window );	/* mac_consolehooks.cc */
 static int			windowOpen;
 static char			windowText[16384];
 static char			ring[16384];		/* what Sys_LogRecord kept */
-static int			outputBeforeToolbox;
 static const char	*typed;				/* what is typed into the window */
 static int			draining;
 
@@ -181,9 +183,6 @@ static void CloseWindow( void ) {
 }
 
 static void ConsoleWrite( int fd, const char *text ) {
-	if ( !toolboxReady ) {
-		outputBeforeToolbox = 1;
-	}
 	Event( "output" );
 	Check( _consolewrite( fd, text, strlen( text ) ) == (ssize_t)strlen( text ),
 		"_consolewrite takes the whole write" );
@@ -350,6 +349,7 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 }
 
 static qboolean	consoleDisplayed;	/* mac_console.c's */
+static qboolean	sys_toolboxReady;	/* mac_main.c's */
 
 /* The boot log (mac_bootlog.c has its own regression). */
 static void Sys_StartBootLog( void ) { Event( "Sys_StartBootLog" ); }
@@ -451,7 +451,7 @@ static int RunMain( const char *name, int shift, const char *line, const char *p
 	staticModulesError = NULL;
 	CloseWindow();
 	ring[0] = '\0';
-	outputBeforeToolbox = 0;
+	sys_toolboxReady = qfalse;
 	consoleDisplayed = qfalse;
 	comInitCalls = 0;
 	comInitCommandLine[0] = '\0';
@@ -472,12 +472,18 @@ static void CheckToolboxFirst( void ) {
 	};
 	int					i;
 
-	Check( !outputBeforeToolbox, "no output before the Toolbox is initialized" );
 	for ( i = 0 ; i < (int)( sizeof( order ) / sizeof( order[0] ) ) ; i++ ) {
-		Check( numEvents > i && !strcmp( events[i], order[i] ),
-			"main starts with MaxApplZone, MoreMasters, InitGraf, InitFonts, FlushEvents, "
+		Check( EventCount( order[i] ) == 1
+			&& EventIndex( order[i] ) > ( i ? EventIndex( order[i - 1] ) : -1 ),
+			"main runs once, in order, MaxApplZone, MoreMasters, InitGraf, InitFonts, FlushEvents, "
 			"InitWindows, InitMenus, TEInit, InitDialogs, InitCursor" );
 	}
+	Check( EventIndex( "MaxApplZone" ) == 0 && EventIndex( "MoreMasters" ) == 1,
+		"the heap is set up before anything can allocate" );
+	Check( EventIndex( "Sys_StartBootLog" ) > 0 && EventIndex( "Sys_StartBootLog" ) < EventIndex( "InitGraf" ),
+		"the boot log is running before the Toolbox can freeze" );
+	Check( strstr( ring, "main: InitWindows\n" ) && strstr( ring, "main: EventAvail\n" )
+		&& strstr( ring, "main: Toolbox ready\n" ), "the log says how far the Toolbox got" );
 	Check( EventIndex( "EventAvail" ) > EventIndex( "InitCursor" ),
 		"EventAvail brings the application to the front after the Toolbox is up" );
 	Check( EventIndex( "VM_InitStaticModules" ) > EventIndex( "InitCursor" ),
@@ -537,7 +543,7 @@ int main( int argc, char **argv ) {
 	Check( result == -1 && comInitCalls == 1, "Com_Init is reached" );
 	CheckToolboxFirst();
 	CheckGetKeysAfterToolbox();
-	Check( EventIndex( "output" ) > EventIndex( "InitCursor" ), "there is startup output, after the Toolbox" );
+	Check( EventIndex( "output" ) >= 0, "there is startup output" );
 	Check( !windowOpen, "no console window with viewlog 0 and no error" );
 	Check( strstr( ring, "main: START\n" ) != NULL, "the crash ring has main: START" );
 	Check( strstr( ring, "main: command line: \n" ) != NULL, "the crash ring has the command line" );
@@ -654,7 +660,7 @@ int main( int argc, char **argv ) {
 	CloseWindow();
 	toolboxReady = 0;
 	typed = NULL;
-	outputBeforeToolbox = 0;
+	sys_toolboxReady = qfalse;
 	consoleDisplayed = qfalse;
 	staticModulesError = "static module failure";
 	{
@@ -667,7 +673,6 @@ int main( int argc, char **argv ) {
 		}
 	}
 	Check( result == 1, "main returns 1" );
-	Check( !outputBeforeToolbox, "no output before the Toolbox is initialized" );
 	Check( EventIndex( "VM_InitStaticModules" ) > EventIndex( "InitCursor" ), "the Toolbox is initialized first" );
 	Check( windowOpen && strstr( windowText, "static module failure" ) != NULL, "the error is in the window" );
 	Check( strstr( windowText, "Press Return to quit." ) != NULL, "the Return prompt is in the window" );
@@ -708,6 +713,16 @@ int main( int argc, char **argv ) {
 	Check( EventIndex( "GLimp_ReleaseDisplay" ) >= 0 && EventIndex( "GLimp_ReleaseDisplay" ) < EventIndex( "alert" ) && exitStatus == 1,
 		"Sys_Error releases a captured display, then shows the alert" );
 	Check( EventIndex( "SNDDMA_Shutdown" ) >= 0, "Sys_Error closes the sound channel before it exits" );
+
+	/* the boot log starts before the Toolbox, and can fail there (Sys_GetCwd) */
+	sys_toolboxReady = qfalse;
+	toolboxReady = 0;
+	RunSysError( "Sys_Error before the Toolbox", qfalse, "early" );
+	Check( EventCount( "InitCursor" ) == 1 && EventIndex( "InitCursor" ) < EventIndex( "console window" )
+		&& EventIndex( "InitCursor" ) < EventIndex( "alert" ), "the Toolbox is initialized for the alert" );
+	RunSysError( "Sys_Error after the Toolbox", qfalse, "late" );
+	Check( EventIndex( "InitCursor" ) < 0, "the Toolbox is not initialized twice" );
+	Check( EventIndex( "Sys_RemoveCrashHandler" ) > EventIndex( "alert" ), "the crash handler is removed before the exit" );
 
 	CloseWindow();
 

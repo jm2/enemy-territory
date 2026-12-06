@@ -55,6 +55,8 @@ Q3_TEST_EXTRACT '^static[[:space:]]+void[[:space:]]+Sys_InstallAppleEventHandler
 Q3_TEST_EXTRACT '^void[[:space:]]+Sys_InitAppleEvents[[:space:]]*[(][^;]*$' "$Q3_TEST_EVENT" "$Q3_TEST_DIR/mac_event_extracted.c"
 Q3_TEST_EXTRACT '^void[[:space:]]+Sys_SendKeyEvents[[:space:]]*[(][^;]*$' "$Q3_TEST_EVENT" "$Q3_TEST_DIR/mac_event_extracted.c"
 Q3_TEST_EXTRACT '^qboolean[[:space:]]+Sys_WaitEvent[[:space:]]*[(][^;]*$' "$Q3_TEST_EVENT" "$Q3_TEST_DIR/mac_event_extracted.c"
+awk '/^#define[[:space:]]+FRONT_TICKS[[:space:]]/' "$Q3_TEST_EVENT" >> "$Q3_TEST_DIR/mac_event_extracted.c"
+Q3_TEST_EXTRACT '^void[[:space:]]+Sys_ComeToFront[[:space:]]*[(][^;]*$' "$Q3_TEST_EVENT" "$Q3_TEST_DIR/mac_event_extracted.c"
 Q3_TEST_CONSOLE="$Q3_TEST_ROOT/src/mac9/mac_console.c"
 awk -v file="$Q3_TEST_CONSOLE" '
     /^#define[[:space:]]+CONSOLE_MASK[[:space:]]/ || /^static[[:space:]]+(char|int)[[:space:]]+console/ {
@@ -82,6 +84,7 @@ Q3_TEST_STATUS=0
 for Q3_TEST_CASE in modifier-alone modifier-alone-fullscreen background-modifiers \
         suspend-releases isp-press-at-suspend isp-press-during-suspend no-isp \
         cursor-after-shutdown \
+        come-to-front come-to-front-refused background-fullscreen quit-in-background \
         overflow overflow-releases \
         console-dedicated console-long console-client wait-cancel \
         typed-chars isp-shuffled isp-wheel isp-many-buttons isp-other-kinds isp-axes-beside-mouse isp-axis-labels isp-dpad-only \

@@ -170,7 +170,7 @@ that reply too.
 ## Quake III engine commits since the copy point
 
 Quake III's non-Mac commits after `72dfd69f`, the point `src/mac9` was first copied from, checked
-against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `f666329b` (2026-12-06). The Mac layer itself is synced separately (to `1068d37b`).
+against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `ddafbb8e` (2026-12-06). The Mac layer itself is synced separately (to `ddafbb8e`).
 
 | Q3A | Here |
 | --- | --- |

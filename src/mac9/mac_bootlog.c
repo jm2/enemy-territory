@@ -198,15 +198,21 @@ int Sys_BootLogOpen( const char *directory ) {
 		return 0;
 	}
 
+	// A freeze from here on leaves an empty q3boot.log, not the last run's:
+	// the rename is on the disk.
+	err = GetVRefNum( logRefNum, &logVolume );
+	if ( err == noErr ) {
+		err = FlushVol( NULL, logVolume );
+	}
+
 	// blanks, so the unused part reads as nothing in any text editor
 	memset( blank, ' ', sizeof( blank ) );
-	err = SetEOF( logRefNum, 0 );
+	if ( err == noErr ) {
+		err = SetEOF( logRefNum, 0 );
+	}
 	for ( remaining = BOOTLOG_SIZE ; err == noErr && remaining > 0 ; remaining -= count ) {
 		count = remaining < (long)sizeof( blank ) ? remaining : (long)sizeof( blank );
 		err = FSWrite( logRefNum, &count, blank );
-	}
-	if ( err == noErr ) {
-		err = GetVRefNum( logRefNum, &logVolume );
 	}
 	if ( err == noErr ) {
 		err = FlushVol( NULL, logVolume );
