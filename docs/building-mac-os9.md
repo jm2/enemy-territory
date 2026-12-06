@@ -83,7 +83,8 @@ keeps the checkout path out of the PEF, and `build_mac.sh` sets `SOURCE_DATE_EPO
 to the commit's time, unless the caller set it, for `__DATE__` and every date in the
 containers. `ET.xcoff` still names the checkout. An incremental build can differ: objects compiled for an earlier commit keep its
 `__DATE__`. `mac_app.py set-dates` also zeroes the image's slack, where genisoimage leaves
-uninitialized memory; `package_mac.sh` then checks that it changed nothing else.
+uninitialized memory; `package_mac.sh` then checks the volume's
+header and catalog records, the application's forks and the data.
 
 `package.txt` records the commit (`commit=`), whether the tree was modified (`tree=`), `ET_OPT`
 (`opt=`), whether it has the stage 1 files (`bringup=`), the PEF's SHA-256 and each file's.

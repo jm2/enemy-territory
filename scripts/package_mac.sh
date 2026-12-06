@@ -108,7 +108,8 @@ V
 # volume's records, the application's two forks against ET.bin, and the data below.
 image() { # volume, staging tree, output
     local before after
-    "$MKISOFS" -quiet -hfs -double -map "$MAPPING" -o "$3" -V "$1" "$2"
+    # UTC: unused nodes of the volume's B-trees can hold the zone table genisoimage loaded
+    TZ=UTC "$MKISOFS" -quiet -hfs -double -map "$MAPPING" -o "$3" -V "$1" "$2"
     before=$(volume_state "$3")
     python3 -B mac_app.py set-dates "$3"
     after=$(volume_state "$3")

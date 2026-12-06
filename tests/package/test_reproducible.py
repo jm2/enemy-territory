@@ -526,6 +526,8 @@ class InstallImageReproducibilityTests(unittest.TestCase):
         for name, change in (
                 ("the volume's file count", [(dates, "HFS_MDB_DATES = (0x02, 0x06, 0x0C, 0x40)")]),
                 ("a file's extents", [(records, "HFS_FILE_RECORD: (44, 48, 52, 74)}")]),
+                ("a folder's item count",
+                 [("HFS_DIRECTORY_RECORD: (10, 14, 18)", "HFS_DIRECTORY_RECORD: (4, 10, 14, 18)")]),
                 ("a file's type", [(records, "HFS_FILE_RECORD: (4, 44, 48, 52)}")]),
                 ("the resource fork's last byte",
                  [(slack, "yield start + low - position - (logical_at == 36), "
