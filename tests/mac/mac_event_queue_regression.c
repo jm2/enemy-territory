@@ -651,6 +651,30 @@ static int ConsoleEcho( const char *fmt, ... ) {
 #undef printf
 #undef fflush
 
+/* the Process Manager, for Sys_ComeToFront */
+typedef struct { int id; } ProcessSerialNumber;
+enum { gameProcess = 1, finderProcess = 2 };
+static int		frontProcess = gameProcess;
+static int		frontRefused, frontCalls;
+static void Check( int ok, const char *message );
+static void Resume( void );
+void Sys_ComeToFront( void );
+static int GetCurrentProcess( ProcessSerialNumber *psn ) { psn->id = gameProcess; return noErr; }
+static int GetFrontProcess( ProcessSerialNumber *psn ) { psn->id = frontProcess; return noErr; }
+static int SameProcess( const ProcessSerialNumber *a, const ProcessSerialNumber *b, Boolean *same ) {
+	*same = a->id == b->id;
+	return noErr;
+}
+static int SetFrontProcess( const ProcessSerialNumber *psn ) {
+	Check( psn->id == gameProcess, "SetFrontProcess is passed the game" );
+	frontCalls++;
+	if ( !frontRefused ) {
+		frontProcess = psn->id;
+		Resume();
+	}
+	return noErr;
+}
+
 #include "mac_event_extracted.c"
 #include "mac_main_extracted.c"
 #include "mac_input_extracted.c"
@@ -748,6 +772,60 @@ static int Occurrences( const char *text, const char *word ) {
 
 static void Suspend( void ) { PostEvent( osEvt, (long)suspendResumeMessage << 24 ); }
 static void Resume( void ) { PostEvent( osEvt, ( (long)suspendResumeMessage << 24 ) | resumeFlag ); }
+
+/* A click elsewhere during a launch on a real G4 left the game fullscreen in
+ * the background, seen but with no mouse, until it was quit from the keyboard. */
+static void ComeToFront( void ) {
+	Sys_ComeToFront();
+	Check( frontCalls == 0 && !inputSystemSuspended, "a game in front stays there" );
+
+	frontProcess = finderProcess;
+	Suspend();
+	Sys_ComeToFront();
+	Check( frontCalls == 1 && frontProcess == gameProcess, "a game in the background comes to the front" );
+	Check( !inputSystemSuspended && suspendCalls == 1 && resumeCalls == 1, "and has had its resume event" );
+	Check( cursorLevel == -1, "and hidden the cursor again" );
+	Check( !strstr( printed, "WARNING" ), "without a warning" );
+}
+
+static void ComeToFrontRefused( void ) {
+	unsigned long	start = macTicks;
+
+	frontProcess = finderProcess;
+	frontRefused = 1;
+	Suspend();
+	Sys_ComeToFront();
+	Check( frontCalls > 0 && macTicks - start < 600, "a refusal is not waited on forever" );
+	Check( strstr( printed, "WARNING: could not bring the game to the front" ) != NULL, "and is reported" );
+}
+
+/* GetOSEvent takes the front application's keys and never hears of a resume */
+static void BackgroundFullscreen( void ) {
+	glConfig.isFullscreen = qtrue;
+	lastSleep = -1;
+	Frame();
+	Check( lastSleep == -1, "in front, fullscreen polls GetOSEvent" );
+	Suspend();
+	Frame();
+	lastSleep = -1;
+	Frame();
+	Check( lastSleep == 0, "in the background, fullscreen polls WaitNextEvent" );
+	Resume();
+	Frame();
+	lastSleep = -1;
+	Frame();
+	Check( !inputSystemSuspended && lastSleep == -1, "back in front, it polls GetOSEvent again" );
+}
+
+static void QuitInBackground( void ) {
+	Frame();
+	Suspend();
+	Frame();
+	Check( suspendCalls == 1 && resumeCalls == 0, "InputSprocket is suspended" );
+	Sys_ShutdownInput();
+	Check( resumeCalls == 1 && shutdownCalls == 1 && !ispSuspended, "InputSprocket is resumed, then shut down" );
+	Check( cursorLevel == 0, "the cursor is shown" );
+}
 
 /* #256 */
 static void ModifierAlone( qboolean fullscreen ) {
@@ -1509,6 +1587,14 @@ int main( int argc, char **argv ) {
 		ConsoleLong();
 	} else if ( !strcmp( currentCase, "console-client" ) ) {
 		ConsoleClient();
+	} else if ( !strcmp( currentCase, "come-to-front" ) ) {
+		ComeToFront();
+	} else if ( !strcmp( currentCase, "come-to-front-refused" ) ) {
+		ComeToFrontRefused();
+	} else if ( !strcmp( currentCase, "background-fullscreen" ) ) {
+		BackgroundFullscreen();
+	} else if ( !strcmp( currentCase, "quit-in-background" ) ) {
+		QuitInBackground();
 	} else if ( !strcmp( currentCase, "wait-cancel" ) ) {
 		WaitCancel();
 	} else {

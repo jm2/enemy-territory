@@ -850,6 +850,8 @@ static qboolean CreateGameWindow( void ) {
 		
 		Sys_LogPrintf("DEBUG: CreateGameWindow: Fullscreen mode, calling GLimp_ChangeDisplay\n");
 		
+		Sys_ComeToFront();
+
 		// change display resolution
 		if ( !GLimp_ChangeDisplay( &actualWidth, &actualHeight ) ) {
 			return qfalse;

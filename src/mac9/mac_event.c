@@ -265,6 +265,7 @@ void	DoOSEvent(EventRecord	*event)
 	// Previously empty, which left the cursor hidden and ISp capturing
 	// input while the game was in the background.
 	if ( ( ( event->message >> 24 ) & 0xFF ) == suspendResumeMessage ) {
+		Sys_LogPrintf( "DoOSEvent: %s\n", ( event->message & resumeFlag ) ? "resume" : "suspend" );
 		// doesActivateOnFGSwitch (mac_resources.r): no activate events
 		// come with suspend and resume, so (un)highlight the front window
 		// here, or it stays highlighted in the background (#19).
@@ -475,10 +476,12 @@ qboolean Sys_WaitEvent( long sleepTicks, qboolean *cancel ) {
     }
 	
 	//Sys_LogPrintf("Sys_SendKeyEvents: Start\n");
-	if ( !glConfig.isFullscreen || sys_waitNextEvent->value ) {
+	if ( !glConfig.isFullscreen || inputSystemSuspended || sys_waitNextEvent->value ) {
 		// this call involves 68k code and task switching.
 		// do it on the desktop, or if they explicitly ask for
-		// it when fullscreen
+		// it when fullscreen. In the background it is the only way to
+		// hear of the resume, and GetOSEvent would take the front
+		// application's keys
 		gotEvent = WaitNextEvent(mask, &event, sleepTicks, nil);
 	} else {
 		gotEvent = GetOSEvent( mask, &event );
@@ -563,4 +566,45 @@ qboolean Sys_WaitEvent( long sleepTicks, qboolean *cancel ) {
 	}
     //Sys_LogPrintf("Sys_SendKeyEvents: Done\n");
 	return qtrue;
+}
+
+/*
+==================
+Sys_ComeToFront
+
+Called before the game takes the whole display. A click elsewhere while the
+game loads sends it to the background, and a fullscreen game there can be
+seen but has no mouse. Gives up after FRONT_TICKS: another application may
+refuse to let go, under a modal dialog, say.
+==================
+*/
+#define FRONT_TICKS		180
+void Sys_ComeToFront( void ) {
+	ProcessSerialNumber	self, front;
+	unsigned long		start;
+	Boolean				same;
+
+	if ( GetCurrentProcess( &self ) != noErr ) {
+		return;
+	}
+	start = TickCount();
+	while ( 1 ) {
+		// first, so a suspend that is already waiting counts
+		Sys_WaitEvent( 1, NULL );
+
+		same = false;
+		if ( GetFrontProcess( &front ) != noErr || SameProcess( &self, &front, &same ) != noErr ) {
+			return;
+		}
+		if ( same && !inputSystemSuspended ) {
+			return;
+		}
+		if ( TickCount() - start > FRONT_TICKS ) {
+			Com_Printf( "WARNING: could not bring the game to the front\n" );
+			return;
+		}
+		if ( !same ) {
+			SetFrontProcess( &self );
+		}
+	}
 }

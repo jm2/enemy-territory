@@ -341,6 +341,7 @@ extern	int	vkeyToQuakeKey[256];
 void Sys_SendKeyEvents (void);
 void Sys_InitAppleEvents( void );
 qboolean Sys_WaitEvent( long sleepTicks, qboolean *cancel );
+void Sys_ComeToFront( void );
 
 // mac_net.c
 void Sys_InitNetworking( void );

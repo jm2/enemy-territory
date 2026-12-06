@@ -317,10 +317,15 @@ void Sys_Quit( void ) {
     // could never be seen or answered, so every quit and fatal error
     // presented as a machine hang.
     Sys_DumpRetroLogs( "retro68_console.txt" );
+    Sys_LogPrintf( "Sys_Quit: exit\n" );
     Sys_BootLogClose();
+    Sys_RemoveCrashHandler();
 
     exit( 0 );
 }
+
+static qboolean sys_toolboxReady;
+static void Sys_InitToolbox( void );
 
 void Sys_Error( const char *error, ... ) {
     va_list argptr;
@@ -343,6 +348,7 @@ void Sys_Error( const char *error, ... ) {
     Sys_LogRecord( "\n" );
     Sys_DumpRetroLogs("retro68_console_crash.txt");
     Sys_BootLogFlush();
+    Sys_InitToolbox();	// for the alert, if main has not got that far
     // Com_Error's CL_Shutdown has normally released the display; a recursive
     // error has not, and nothing could be seen or answered on a captured one
     GLimp_ReleaseDisplay();
@@ -366,6 +372,7 @@ void Sys_Error( const char *error, ... ) {
     ParamText( title, message, message, message );
     StopAlert( 128, NULL );
     Sys_BootLogClose();
+    Sys_RemoveCrashHandler();
     exit( 1 );
 }
 
@@ -1313,8 +1320,9 @@ static int Sys_StartupError( const char *error ) {
 ==================
 Sys_InitToolbox
 
-Initializes the Toolbox once, before anything draws, logs or reads the
-keyboard, as id's InitMacStuff did (issue #263). Retro68's startup code
+Initializes the Toolbox once, before anything draws or reads the keyboard, as
+id's InitMacStuff did (issue #263). Only the boot log, which needs none of it,
+is started first. Retro68's startup code
 initializes none of it, and its console used to do so as a side effect of
 the first printf. That console now opens only on demand
 (mac_consolehooks.cc), so main must not depend on it. The EventAvail calls
@@ -1326,21 +1334,27 @@ static void Sys_InitToolbox( void ) {
 	EventRecord	event;
 	int			i;
 
-	MaxApplZone();
-	MoreMasters();
+	if ( sys_toolboxReady ) {
+		return;
+	}
+	sys_toolboxReady = qtrue;
 
+	Sys_LogPrintf( "main: InitGraf\n" );
 	InitGraf( &qd.thePort );
 	InitFonts();
 	FlushEvents( everyEvent, 0 );
+	Sys_LogPrintf( "main: InitWindows\n" );
 	InitWindows();
 	InitMenus();
 	TEInit();
 	InitDialogs( NULL );
 	InitCursor();
 
+	Sys_LogPrintf( "main: EventAvail\n" );
 	for ( i = 0 ; i < 5 ; i++ ) {
 		EventAvail( everyEvent, &event );
 	}
+	Sys_LogPrintf( "main: Toolbox ready\n" );
 }
 
 #ifndef Q3_BUILD_REV
@@ -1567,22 +1581,25 @@ int main( int argc, char **argv ) {
     const char *error;
     KeyMap keys;
 
-    // Before any output: the console window and its error messages need it.
+    // Before anything allocates.
+    MaxApplZone();
+    MoreMasters();
+
+    // The log next, so a launch that stops further on says where. Launches on
+    // a real G4 have frozen with the menu bar cleared and left nothing. The
+    // parameters can turn the log and the crash handler off again below.
+    Sys_LogPrintf("main: START\n");
+    Sys_StartBootLog();
+
+    // Before any output to the console window, or an error message.
     Sys_InitToolbox();
+    Sys_InstallCrashHandler();
 
     // Save each module's initialized data before any module code runs.
     error = Sys_InitStaticModules();
     if ( error ) {
         return Sys_StartupError( error );
     }
-
-    Sys_LogPrintf("main: START\n");
-
-    // Before the parameters, so a launch that stops reading them says where.
-    // A first launch on a real G4 froze here and left nothing. The parameters
-    // can turn both off again below.
-    Sys_StartBootLog();
-    Sys_InstallCrashHandler();
 
     commandLine[0] = 0;
     commandLength = 0;
