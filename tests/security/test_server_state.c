@@ -8,7 +8,7 @@
  *   made it active while it was still downloading (gamestateOwed);
  *   and map_restart's loop, a packet on the current serverId, and a usercmd
  *   after "vdr" keep to that (SV_MapRestart_f, SV_ExecuteClientMessage, SV_UserMove);
- * - the engine's copy of a name keeps no control characters;
+ * - the engine's copy of a name keeps no control characters.
  * Run under ASan and UBSan. */
 #include <stdio.h>
 #include <stdlib.h>

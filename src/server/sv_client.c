@@ -281,7 +281,10 @@ void SV_DirectConnect( netadr_t from ) {
 	// NOTE TTimo: but we might need to store the protocol around for potential non http/ftp clients
 	version = atoi( Info_ValueForKey( userinfo, "protocol" ) );
 	if ( version != PROTOCOL_VERSION ) {
-		NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_prot]" PROTOCOL_MISMATCH_ERROR );
+		// until the challenge is checked, the source may be forged
+		if ( !SV_RateLimited( from ) ) {
+			NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_prot]" PROTOCOL_MISMATCH_ERROR );
+		}
 		Com_DPrintf( "    rejected connect from version %i\n", version );
 		return;
 	}
@@ -290,7 +293,9 @@ void SV_DirectConnect( netadr_t from ) {
 	qport = atoi( Info_ValueForKey( userinfo, "qport" ) );
 
 	if ( SV_TempBanIsBanned( from ) ) {
-		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", sv_tempbanmessage->string );
+		if ( !SV_RateLimited( from ) ) {
+			NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", sv_tempbanmessage->string );
+		}
 		return;
 	}
 
@@ -325,7 +330,9 @@ void SV_DirectConnect( netadr_t from ) {
 			}
 		}
 		if ( i == MAX_CHALLENGES ) {
-			NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_dialog]No or bad challenge for address.\n" );
+			if ( !SV_RateLimited( from ) ) {
+				NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_dialog]No or bad challenge for address.\n" );
+			}
 			return;
 		}
 		// force the IP key/value pair so the game can filter based on ip

@@ -1,6 +1,7 @@
 /* What a hostile player can make a host do, with the real server files:
  * - messages queued behind a fragmented one are bounded, in order, and freed;
  * - so are a download's file and blocks, on a reconnect or at shutdown too;
+ * - refused connects are not answered without end, whoever they claim to be from;
  * - one client's userinfo changes, or commands to the game, do not overflow the others.
  * Run under ASan and UBSan. */
 #include <stdio.h>
@@ -76,7 +77,8 @@ qboolean SV_GameIsSinglePlayer( void ) { return qfalse; }
 void SV_Heartbeat_f( void ) {}
 void SV_RemoveOperatorCommands( void ) {}
 void SV_ShutdownGameProgs( void ) {}
-qboolean SV_TempBanIsBanned( netadr_t address ) { return qfalse; }
+static qboolean banned;
+qboolean SV_TempBanIsBanned( netadr_t address ) { return banned; }
 void *VM_ExplicitArgPtr( vm_t *vm, int value ) { return NULL; }
 static svEntity_t svEntity;
 svEntity_t *SV_SvEntityForGentity( sharedEntity_t *ent ) { return &svEntity; }
@@ -416,6 +418,46 @@ static void Commands( void ) {
 	puts( "server flood: commands to the game held to 20 a second" );
 }
 
+static void Forged( const char *connect ) {
+	netadr_t from = svs.clients[1].netchan.remoteAddress;
+	int i;
+
+	svs.time += 5000;
+	packets = 0;
+	for ( i = 0; i < 100; i++ ) {
+		Cmd_TokenizeString( va( connect, PROTOCOL_VERSION ) );
+		SV_DirectConnect( from );
+	}
+	CHECK( packets == 10 );    /* before: 100 */
+	svs.time += 3000;          /* a real client's next try */
+	SV_DirectConnect( from );
+	CHECK( packets == 11 );
+}
+
+/* What answers a connect goes to its source, which may be forged until it names its challenge. */
+static void Replies( void ) {
+	client_t *cl = &svs.clients[1];
+	int i;
+
+	Reset();
+	cl->state = CS_FREE;
+	Forged( "connect \"\\protocol\\1\"" );
+	Forged( "connect \"\\protocol\\%i\\challenge\\5\"" );
+	banned = qtrue;
+	Forged( "connect \"\\protocol\\%i\"" );
+	banned = qfalse;
+
+	/* one that has its challenge connects all the same */
+	for ( i = 0; i < 100; i++ ) {
+		Cmd_TokenizeString( "connect \"\\protocol\\1\"" );
+		SV_DirectConnect( cl->netchan.remoteAddress );
+	}
+	packets = 0;
+	Connect( cl, "\\name\\player" );
+	CHECK( cl->state == CS_CONNECTED && packets == 1 );
+	puts( "server flood: refusals to connect limited" );
+}
+
 int main( void ) {
 	maxclients.integer = CLIENTS;
 	fps.integer = 20;
@@ -438,6 +480,7 @@ int main( void ) {
 	Start();
 	Queue();
 	Slots();
+	Replies();
 	Userinfo();
 	Commands();
 	puts( "server flood: all passed" );

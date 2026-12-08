@@ -760,7 +760,7 @@ A flood from many forged sources can briefly refuse real clients; replies stay b
 #define RATE_BURST  10
 #define RATE_PERIOD 100
 
-static qboolean SV_RateLimited( netadr_t from ) {
+qboolean SV_RateLimited( netadr_t from ) {
 	static struct {
 		int tokens;
 		int last;
