@@ -226,6 +226,11 @@ void SV_Netchan_Transmit( client_t *client, msg_t *msg ) {   //int length, const
 		int queued = 0;
 		//Com_DPrintf("SV_Netchan_Transmit: there are unsent fragments remaining\n");
 
+		// dropped, perhaps while this was being written: its queue has been freed
+		if ( client->state == CS_ZOMBIE ) {
+			return;
+		}
+
 		for ( netbuf = client->netchan_start_queue ; netbuf ; netbuf = netbuf->next ) {
 			queued++;
 		}

@@ -380,9 +380,6 @@ void SV_DirectConnect( netadr_t from ) {
 			Com_Printf( "%s:reconnect\n", NET_AdrToString( from ) );
 			newcl = cl;
 
-			// the slot is overwritten below
-			SV_FreeClient( newcl );
-
 			// this doesn't work because it nukes the players userinfo
 
 //			// disconnect the client from the game first so any flags the
@@ -453,6 +450,7 @@ gotnewcl:
 	// build a new connection
 	// accept the new client
 	// this is the only place a client_t is ever initialized
+	SV_FreeClient( newcl );
 	*newcl = temp;
 	clientNum = newcl - svs.clients;
 	ent = SV_GentityNum( clientNum );

@@ -36,7 +36,8 @@ char *CopyString( const char *in ) { return strdup( in ); }
 static int zoneBlocks, files;
 static void *Alloc( int size ) { zoneBlocks++; return calloc( 1, size ); }
 void *Z_Malloc( int size ) { return Alloc( size ); }
-void *Z_TryTagMalloc( int size, int tag ) { return Alloc( size ); }
+static int zoneFull;
+void *Z_TryTagMalloc( int size, int tag ) { return zoneFull ? NULL : Alloc( size ); }
 void Z_Free( void *p ) { zoneBlocks--; free( p ); }
 
 cvar_t *Cvar_Get( const char *name, const char *value, int flags ) { return &zero; }
@@ -229,6 +230,26 @@ static void Queue( void ) {
 	Packet( cl, 1, 0x7fffffff, "say", 1 );
 	CHECK( cl->state == CS_ZOMBIE && zoneBlocks == 0 && commands == 0 );
 
+	/* nothing waits for a client that has been dropped */
+	Reset();
+	SV_SendClientGameState( cl );
+	SV_DropClient( cl, "gone" );
+	CHECK( cl->state == CS_ZOMBIE && cl->netchan.unsentFragments );
+	for ( i = 0; i < 10; i++ ) {
+		SV_SendClientSnapshot( cl );
+	}
+	CHECK( zoneBlocks == 0 && !cl->netchan_start_queue );
+
+	/* with no zone left, the client is dropped and the game goes on */
+	Reset();
+	cl->state = CS_CONNECTED;
+	zoneFull = 1;
+	SV_SendClientGameState( cl );
+	CHECK( cl->state == CS_PRIMED );
+	SV_SendClientGameState( cl );
+	CHECK( cl->state == CS_ZOMBIE && zoneBlocks == 0 );
+	zoneFull = 0;
+
 	/* an ordinary client: a gamestate behind a fragmented one, then the two
 	   messages of a map change, all sent in the end */
 	Reset();
@@ -291,6 +312,14 @@ static void Slots( void ) {
 		Connect( cl, "\\name\\player" );
 		CHECK( cl->state == CS_CONNECTED && files == 0 && zoneBlocks == 0 );
 	}
+
+	/* a slot that is free, but not yet empty */
+	Reset();
+	Download( cl );
+	cl->state = CS_FREE;
+	svs.time += 4000;
+	Connect( cl, "\\name\\player" );
+	CHECK( cl->state == CS_CONNECTED && files == 0 && zoneBlocks == 0 );
 
 	Reset();
 	Download( cl );
