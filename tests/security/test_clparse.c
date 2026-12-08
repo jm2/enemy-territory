@@ -73,6 +73,7 @@ void FS_FCloseFile( fileHandle_t f ) {}
 void FS_PureServerSetLoadedPaks( const char *a, const char *b ) {}
 void FS_PureServerSetReferencedPaks( const char *a, const char *b ) {}
 qboolean FS_VerifyOfficialPaks( void ) { return qtrue; }
+qboolean FS_RequiredPak( const char *pk3 ) { return !strcmp( pk3, "etmain/pak3.pk3" ); }
 fileHandle_t FS_SV_FOpenFileWrite( const char *n ) { opens++; return 1; }
 int FS_Write( const void *b, int n, fileHandle_t f ) { writes += n; return n; }
 void FS_SV_Rename( const char *from, const char *to ) {
@@ -223,6 +224,7 @@ static void test_begin_download_names( void ) {
 
 	CHECK( !CL_BeginDownload( "etmain/x.cfg", "etmain/x.pk3" ) );
 	CHECK( !CL_BeginDownload( "../x.pk3", "etmain/x.pk3" ) );
+	CHECK( !CL_BeginDownload( "etmain/pak3.pk3", "etmain/pak3.pk3x.pk3" ) );
 	memset( longName, 'a', sizeof( longName ) );
 	memcpy( longName, "etmain/", 7 );
 	strcpy( longName + sizeof( longName ) - 5, ".pk3" );
@@ -338,6 +340,55 @@ static void test_systeminfo_cvars( void ) {
 	CHECK( !strcmp( Cvar_VariableString( "srv_made" ), "e" ) );
 }
 
+/* a server's cvars must not reach MAX_CVARS or fill the small zone, both fatal */
+static void test_systeminfo_limits( void ) {
+	static char info[BIG_INFO_STRING];
+	static char text[BIG_INFO_STRING];
+	int i, round, made = Cvar_CountFlags( CVAR_SERVER_CREATED );
+
+	memset( &cl, 0, sizeof( cl ) );
+	clc.netchan.remoteAddress.type = NA_IP;
+	CHECK( !setjmp( test_drop ) );
+
+	/* a long name or value is ignored, new or not */
+	memset( text, 'x', 300 );
+	text[300] = 0;
+	set_systeminfo( va( "\\lim_value\\%s\\%s\\1\\lim_ok\\1", text, text ) );
+	CL_SystemInfoChanged();
+	CHECK( Cvar_Flags( "lim_value" ) == -1 && Cvar_Flags( text ) == -1 );
+	CHECK( !strcmp( Cvar_VariableString( "lim_ok" ), "1" ) );
+	set_systeminfo( va( "\\lim_ok\\%s", text ) );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "lim_ok" ), "1" ) );
+	/* nor one the player's config made, which the server may set too */
+	Cvar_Get( "lim_user", "1", CVAR_USER_CREATED );
+	set_systeminfo( va( "\\lim_user\\%s", text ) );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "lim_user" ), "1" ) );
+	set_systeminfo( "\\lim_user\\2" );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "lim_user" ), "2" ) );
+	/* the engine's own may be as long as ever */
+	Cvar_Get( "sv_pakNames", "", CVAR_SYSTEMINFO | CVAR_ROM );
+	set_systeminfo( va( "\\sv_pakNames\\%s", text ) );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "sv_pakNames" ), text ) );
+
+	for ( round = 0; round < 4; round++ ) {
+		info[0] = 0;
+		for ( i = 0; i < 1000; i++ ) {
+			Q_strcat( info, sizeof( info ), va( "\\q%x\\1", round * 1000 + i ) );
+		}
+		set_systeminfo( info );
+		CL_SystemInfoChanged();
+	}
+	CHECK( made < 128 && Cvar_CountFlags( CVAR_SERVER_CREATED ) == 128 && Cvar_Flags( "q0" ) != -1 );
+	/* and those already made can still be set */
+	set_systeminfo( "\\q0\\2" );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "q0" ), "2" ) );
+}
+
 int main( int argc, char **argv ) {
 	Cvar_Init();
 	cl_shownet = Cvar_Get( "cl_shownet", "0", 0 );
@@ -376,6 +427,7 @@ int main( int argc, char **argv ) {
 	T( binary_without_cgame )
 	T( entity_count )
 	T( systeminfo_cvars )
+	T( systeminfo_limits )
 	printf( "client parse (PATH_SEP '%c'): all passed\n", TEST_PATH_SEP );
 	return 0;
 }

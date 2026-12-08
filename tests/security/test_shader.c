@@ -154,7 +154,8 @@ void RB_StageIteratorLightmappedMultitexture( void ) {}
 void R_DecomposeSort( unsigned sort, int *e, shader_t **s, int *f, int *d, int *a ) { *s = NULL; }
 static int touched;
 qboolean R_TouchImage( image_t *inImage ) { Check( inImage == &white, "only the shader's images are touched" ); touched++; return qtrue; }
-char *CopyString( const char *in ) { return strdup( in ); }
+static int copies;
+char *CopyString( const char *in ) { copies++; return strdup( in ); }
 void ( APIENTRY * qglActiveTextureARB )( GLenum texture );
 static int Cinematic( const char *n, int x, int y, int w, int h, int bits ) { return -1; }
 
@@ -287,6 +288,99 @@ static void CachedImages( void ) {
 	stage.bundle[0].image[3] = NULL;
 	touched = 0;
 	Check( R_RegisterShaderImages( &sh ) && touched == 4, "a cached shader of 3 frames touches its images" );
+}
+
+/* The zone running out, at the default r_cache and r_cacheShaders 1. In the engine
+ * Z_Malloc is fatal then; Z_TryMalloc answers NULL. */
+static int zoneBlocks, zoneLimit, fatalAllocs;
+static void *ZoneAlloc( int size ) {
+	void *p = malloc( size );
+	memset( p, 0xaa, size );
+	zoneBlocks++;
+	return p;
+}
+static int ZoneLeft( void ) { return ( zoneLimit - zoneBlocks ) * ( SHADER_MEMORY_FREED / 4 ); }
+static void *ZoneTryAlloc( int size ) { return zoneBlocks < zoneLimit ? ZoneAlloc( size ) : NULL; }
+static void *ZoneFatalAlloc( int size ) {
+	fatalAllocs++;
+	return ZoneAlloc( size );
+}
+static void ZoneFree( void *p ) {
+	zoneBlocks--;
+	free( p );
+}
+
+#define STAGE "{\nmap textures/a.tga\nblendFunc add\ntcMod scroll 1 1\n}\n"
+static void Memory( void ) {
+	static const memFile_t file = { "a.shader",
+		"test/small\n{\n" STAGE "}\ntest/big\n{\n" STAGE "{\nmap textures/a.tga\nblendFunc add\n}\n" STAGE "}\ntest/next\n{\n" STAGE "}\n" };
+	const int bigBlocks = 1 + 3 + 2;    // itself, its stages, their tcMods
+	shader_t *small, *sh;
+	int i, blocks, count;
+
+	r_cache = &one;
+	ri.Z_TryMalloc = ZoneTryAlloc;
+	ri.Z_AvailableMemory = ZoneLeft;
+	ri.Z_Malloc = (void *)ZoneFatalAlloc;
+	ri.Free = ZoneFree;
+
+	for ( i = 0; i <= bigBlocks; i++ ) {
+		zoneLimit = 1 << 20;
+		Load( &file, 1, 1 );
+		small = R_FindShader( "test/small", LIGHTMAP_NONE, qtrue );
+		Check( small != tr.defaultShader && small->numUnfoggedPasses == 1, "a shader is made while there is room" );
+		blocks = zoneBlocks;
+		count = tr.numShaders;
+		zoneLimit = blocks + i;
+		sh = R_FindShader( "test/big", LIGHTMAP_NONE, qtrue );
+		if ( i == bigBlocks ) {
+			Check( sh != tr.defaultShader && sh->numUnfoggedPasses == 3 && zoneBlocks == zoneLimit, "a shader that just fits is made" );
+			Check( tr.shaders[sh->index] == sh && tr.sortedShaders[sh->sortedIndex] == sh, "and can be found by its numbers" );
+			break;
+		}
+		Check( sh == tr.defaultShader, "a shader that does not fit is the default shader" );
+		Check( zoneBlocks == blocks && tr.numShaders == count, "and leaves nothing behind" );
+		images = 0;
+		Check( R_FindShader( "test/next", LIGHTMAP_NONE, qtrue ) == tr.defaultShader && !images, "nor is one after it loaded" );
+		Check( RE_RegisterShaderFromImage( "test/font", LIGHTMAP_2D, &white, qfalse ) == tr.defaultShader->index, "nor one from an image" );
+		Check( R_FindShader( "test/small", LIGHTMAP_NONE, qtrue ) == small, "one already made is still found" );
+		zoneLimit += 3;
+		Check( R_FindShader( "test/next", LIGHTMAP_NONE, qtrue ) == tr.defaultShader && !images, "nor is one made when a little memory is freed" );
+		zoneLimit++;
+		sh = R_FindShader( "test/next", LIGHTMAP_NONE, qtrue );
+		Check( sh != tr.defaultShader && sh->numUnfoggedPasses == 1, "one is made once more is freed" );
+	}
+	Check( !fatalAllocs, "a full zone is not fatal" );
+
+	/* the last map's shaders make room */
+	zoneLimit = 1 << 20;
+	Load( &file, 1, 1 );
+	R_FindShader( "test/small", LIGHTMAP_NONE, qtrue );
+	R_FindShader( "test/next", LIGHTMAP_NONE, qtrue );
+	R_BackupShaders();
+	Load( &file, 1, 1 );
+	zoneLimit = zoneBlocks + 1;
+	blocks = zoneBlocks;
+	sh = R_FindShader( "test/big", LIGHTMAP_NONE, qtrue );
+	Check( sh != tr.defaultShader && sh->numUnfoggedPasses == 3, "a new shader takes the place of the last map's" );
+	Check( zoneBlocks < blocks + bigBlocks, "which are freed" );
+	zoneLimit = 1 << 20;
+	sh = R_FindShader( "test/small", LIGHTMAP_NONE, qtrue );
+	Check( sh != tr.defaultShader && !strcmp( sh->name, "test/small" ) && sh->numUnfoggedPasses == 1, "and made again when asked for" );
+	R_BackupShaders();
+	R_PurgeShaders( 1 << 20 );
+
+	/* there is always a default shader, and it is not the shadow shader */
+	zoneLimit = 0;
+	Load( &file, 1, 1 );
+	Check( fatalAllocs && tr.defaultShader && tr.shadowShader && tr.defaultShader != tr.shadowShader, "the internal shaders are always made" );
+	zoneLimit = 1 << 20;
+	Load( &file, 1, 1 );
+	Check( R_FindShader( "test/small", LIGHTMAP_NONE, qtrue ) != tr.defaultShader, "the next renderer can make shaders again" );
+
+	r_cache = &zero;
+	ri.Z_Malloc = AllocNamed;
+	printf( "memory: a full zone refuses shaders and keeps the game going\n" );
 }
 
 static void Stages( void ) {
@@ -536,7 +630,7 @@ static void Fallback( void ) {
 	Check( fogCalls == 0, "refused shader sets no fog" );
 	Check( clouds == 0, "refused shader leaves the clouds" );
 	Check( tr.lightGridMulAmbient == 0 && tr.lightGridMulDirected == 0, "refused shader leaves the light grid" );
-	Check( tr.sunShaderName == NULL, "refused shader names no sun shader" );
+	Check( !tr.sunShaderName[0], "refused shader names no sun shader" );
 
 	/* the same text without the error publishes as retail did */
 	numFogLog = 0;
@@ -562,7 +656,7 @@ static void Fallback( void ) {
 		}
 	}
 	Check( tr.lightGridMulAmbient == 2 && tr.lightGridMulDirected == 3, "light grid published" );
-	Check( tr.sunShaderName && !strcmp( tr.sunShaderName, "sun/x" ), "sun shader published" );
+	Check( !strcmp( tr.sunShaderName, "sun/x" ) && !copies, "sun shader published, with no zone block" );
 
 	/* an incomplete tcMod does not take an earlier shader's modifier */
 	R_FindShader( "test/stale_a", LIGHTMAP_NONE, qtrue );
@@ -575,7 +669,7 @@ static void Fallback( void ) {
 	// retail counts the failed stage as a pass but drops it: one stage drawn
 	Check( sh->defaultShader && sh->stages[0] && sh->stages[0]->bundle[0].image[0] == &white && !sh->stages[1] &&
 		   sh->cullType == CT_TWO_SIDED, "missing second image keeps the first stage, as retail" );
-	Check( tr.sunShaderName && !strcmp( tr.sunShaderName, "sun/y" ), "missing image publishes what was read, as retail" );
+	Check( !strcmp( tr.sunShaderName, "sun/y" ), "missing image publishes what was read, as retail" );
 	sh = R_FindShader( "test/missing_first", LIGHTMAP_NONE, qtrue );
 	Check( sh->defaultShader && !sh->stages[0], "missing first image draws nothing, as retail" );
 
@@ -797,7 +891,7 @@ static int Corpus( int argc, char **argv ) {
 	static char *labels[100000];
 	static vec3_t sunLight, sunDirection;
 	static float ambient, directed;
-	static const char *sunShader;
+	static char sunShader[MAX_QPATH];
 	int i, l, count = 0, refused = 0, lightmaps[2] = { LIGHTMAP_NONE, 0 };
 
 	corpus = 1;
@@ -846,9 +940,9 @@ static int Corpus( int argc, char **argv ) {
 				directed = tr.lightGridMulDirected;
 				printf( "  lightgrid %.9g %.9g\n", ambient, directed );
 			}
-			if ( sunShader != tr.sunShaderName ) {
-				sunShader = tr.sunShaderName;
-				printf( "  sunshader %s\n", sunShader ? sunShader : "-" );
+			if ( strcmp( sunShader, tr.sunShaderName ) ) {
+				Q_strncpyz( sunShader, tr.sunShaderName, sizeof( sunShader ) );
+				printf( "  sunshader %s\n", sunShader );
 			}
 			Dump( sh );
 			refused += l == 0 && sh->defaultShader;
@@ -898,6 +992,9 @@ int main( int argc, char **argv ) {
 	}
 	if ( Want( "cached" ) ) {
 		CachedImages();
+	}
+	if ( Want( "memory" ) ) {
+		Memory();
 	}
 	if ( Want( "tcmod" ) ) {
 		LongTcMod();

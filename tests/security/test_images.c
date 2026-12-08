@@ -93,6 +93,16 @@ int main( void ) {
 	if ( pic[0] != pic[1] || pic[3] != 255 ) { fprintf( stderr, "FAIL: gray expansion\n" ); return 1; }
 	Load( R_LoadJPG, color_jpg, color_jpg_len ); Expect( "color jpg", 1 );
 
+	// the zone full at each of libjpeg's allocations: no image, and nothing kept
+	n = 0;
+	do {
+		zoneGives = n++;
+		Load( R_LoadJPG, color_jpg, color_jpg_len );
+		if ( zoneBlocks ) { fprintf( stderr, "FAIL: jpg keeps %d blocks\n", zoneBlocks ); return 1; }
+	} while ( !pic && n < 1000 );
+	if ( n < 4 || !pic ) { fprintf( stderr, "FAIL: jpg with a full zone\n" ); return 1; }
+	zoneGives = -1;
+
 	// truncation at every length, against the old loaders' read past the end
 	n = MakeTGA( b, 2, 24, 16, 16, 0 ); for ( i = 0; i < n; i++ ) { Load( R_LoadTGA, b, i ); Expect( "short tga", 0 ); }
 	n = MakeTGA( b, 10, 24, 64, 64, 1 ); for ( i = 0; i < n; i++ ) { Load( R_LoadTGA, b, i ); Expect( "short rle tga", 0 ); }

@@ -1858,7 +1858,7 @@ qboolean CL_BeginDownload( const char *localName, const char *remoteName ) {
 	// whole, or a truncated copy would lose the .pk3 checked here. MAX_QPATH, not
 	// the buffer sizes: FS_BuildOSPath joins the name to fs_homepath within
 	// MAX_OSPATH and cuts what does not fit, and originalDownloadName is MAX_QPATH
-	if ( !FS_CheckDownloadName( localName ) || !FS_CheckDownloadName( remoteName ) ||
+	if ( !FS_CheckDownloadName( localName ) || !FS_CheckDownloadName( remoteName ) || FS_RequiredPak( localName ) ||
 		 strlen( localName ) + 4 >= MAX_QPATH || strlen( remoteName ) >= MAX_QPATH ) {
 		Com_Printf( "WARNING: refusing a download with an unsafe name\n" );
 		return qfalse;
@@ -3245,9 +3245,9 @@ void *CL_RefMalloc( int size ) {
 }
 #endif
 
-// NULL instead of a fatal error: the map preflight refuses a map whose patch grids do not fit
+// NULL instead of a fatal error: the renderer refuses the map, shader or image that does not fit
 static void *CL_RefTryMalloc( int size ) {
-	return Z_TryTagMalloc( size, TAG_RENDERER );
+	return Z_TryContentMalloc( size, TAG_RENDERER );
 }
 
 /*
@@ -3301,6 +3301,7 @@ void CL_InitRef( void ) {
 	ri.Hunk_MemoryRemaining = Hunk_MemoryRemaining;
 	ri.Hunk_AllocationSize = Hunk_AllocationSize;
 	ri.Z_TryMalloc = CL_RefTryMalloc;
+	ri.Z_AvailableMemory = Z_AvailableMemory;
 	ri.CM_DrawDebugSurface = CM_DrawDebugSurface;
 	ri.FS_ReadFile = FS_ReadFile;
 	ri.FS_FreeFile = FS_FreeFile;

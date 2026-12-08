@@ -53,10 +53,24 @@ s=open('src/qcommon/files.c',encoding='latin-1').read()
 a=s.index('#define MAX_ZPATH'); b=s.index('} pack_t;',a)+len('} pack_t;\n')
 c=s.index('static long FS_HashFileName'); d=s.index('\n}\n',c)+3
 e=s.index('static pack_t *FS_LoadZipFile('); f=s.index('\n}\n',e)+3
-open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[c:d]+s[e:f])
+def fn(sig):
+    g=s.index(sig); return s[g:s.index('\n}\n',g)+3]
+g=s.index('#define MAX_PACK_INDEX_BYTES'); h=s.index('\n',s.index('#define MAX_ONE_PACK_INDEX_BYTES'))+1
+open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[g:h]+s[c:d]+s[e:f]+
+    fn('qboolean FS_FilenameCompare(')+fn('qboolean FS_idPak( char *pak, char *base ) {')+fn('qboolean FS_RequiredPak('))
 Z
 "$CC" $FLAGS "-DZIP_INC=\"$OUT/zip.inc\"" tests/security/test_zip.c src/qcommon/unzip.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/zip"
 "$OUT/zip"
+# hunkusage.dat: the two readers and the rewriter alone, their files need the whole engine
+python3 - "$OUT/hunkusage.inc" <<'H'
+import sys
+out=''
+for p,sig in (('src/client/cl_cgame.c','void CL_SetExpectedHunkUsage('),('src/client/cl_cgame.c','void CL_UpdateLevelHunkUsage( void ) {'),('src/server/sv_init.c','void SV_SetExpectedHunkUsage(')):
+    s=open(p,encoding='latin-1').read(); a=s.index(sig); out+=s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(out)
+H
+"$CC" $FLAGS "-DHUNKUSAGE_INC=\"$OUT/hunkusage.inc\"" tests/security/test_hunkusage.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/hunkusage"
+"$OUT/hunkusage"
 # COM_ParseExt, Info_SetValueForKey and va from q_shared.c, and tab completion's FindMatches
 # with the statics it works on, verbatim from common.c (adapted from Quake III 7ef6c86b)
 python3 - "$OUT/findmatches.inc" <<'F'
@@ -67,7 +81,7 @@ open(sys.argv[1],'w',encoding='latin-1').write('#line %d "src/qcommon/common.c"\
 F
 "$CC" $FLAGS "-DFINDMATCHES_INC=\"$OUT/findmatches.inc\"" tests/security/test_text.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/text"
 "$OUT/text"
-# files.c's empty-path listing and key file guards: its file needs the whole engine
+# files.c's listing, key file guards, pk3 loading order and download list: its file needs the whole engine
 python3 - "$OUT/fs_types.inc" "$OUT/fs_text.inc" <<'K'
 import re,sys
 s=open('src/qcommon/files.c',encoding='latin-1').read()
@@ -83,7 +97,9 @@ out=[fn('static fileHandle_t FS_HandleForFile( void ) {'),
      fn('static qboolean FS_CheckWriteIsNotKey( const char *filename, const char *function ) {',True),
      fn('void FS_Rename( const char *from, const char *to ) {'),
      fn('fileHandle_t FS_FOpenFileWrite( const char *filename ) {'),
-     fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {')]
+     fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {'),
+     fn('qboolean FS_FilenameCompare('), fn('qboolean FS_idPak( char *pak, char *base ) {'), fn('qboolean FS_RequiredPak('),
+     fn('int FS_PathCmp('), fn('static int QDECL paksort('), '#define MAX_PAKFILES 1024\n'+fn('static void FS_AddGameDirectory('), fn('qboolean FS_ComparePaks(')]
 e=s.index('#define MAX_FOUND_FILES'); out.append(s[e:s.index('\n}\n',s.index('char **FS_ListFilteredFiles('))+3])
 # FS_FOpenFileRead's two guards, as the real code has them: the read refusal and the existence probe
 r=fn('int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {')
@@ -228,10 +244,11 @@ python3 - "$OUT/zone.inc" <<'B'
 import sys
 s=open('src/qcommon/common.c',encoding='latin-1').read()
 a=s.index('#define ZONEID')
-e='void *Z_TryTagMalloc( int size, int tag ) {' if 'void *Z_TryTagMalloc(' in s else 'void *Z_TagMalloc( int size, int tag ) {'
+e=next(f for f in ('void *Z_TryContentMalloc( int size, int tag ) {','void *Z_TryTagMalloc( int size, int tag ) {','void *Z_TagMalloc( int size, int tag ) {') if f in s)
 b=s.index('\n}\n',s.index(e))+3
 h=('#define HAVE_Z_TRY 1\n' if 'Z_TryTagMalloc' in s[a:b] else '')+('#define HAVE_Z_AVAILABLE 1\n' if 'Z_AvailableMemory' in s[a:b] else '')
 q=open('src/qcommon/qcommon.h',encoding='latin-1').read()
+h+=''.join(l+'\n' for l in q.split('\n') if l.startswith('#define ZONE_CONTENT_RESERVE'))
 c=q.index('typedef enum {\n\tTAG_FREE,'); d=q.index('} memtag_t;',c)+len('} memtag_t;\n')
 open(sys.argv[1],'w',encoding='latin-1').write(h+q[c:d]+s[a:b])
 B

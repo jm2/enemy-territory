@@ -434,6 +434,10 @@ void CL_SetExpectedHunkUsage( const char *mapname ) {
 	int len;
 
 	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
+	if ( len > MAX_HUNKUSAGE_FILE ) {
+		FS_FCloseFile( handle );
+		len = -1;
+	}
 	if ( len >= 0 ) { // the file exists, so read it in, strip out the current entry for this map, and save it out, so we can append the new value
 
 		buf = (char *)Z_Malloc( len + 1 );
@@ -1060,6 +1064,11 @@ void CL_UpdateLevelHunkUsage( void ) {
 	memusage = Cvar_VariableIntegerValue( "com_hunkused" ) + Cvar_VariableIntegerValue( "hunk_soundadjust" );
 
 	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
+	if ( len > MAX_HUNKUSAGE_FILE ) {
+		FS_FCloseFile( handle );
+		FS_FCloseFile( FS_FOpenFileWrite( memlistfile ) );
+		len = -1;
+	}
 	if ( len >= 0 ) { // the file exists, so read it in, strip out the current entry for this map, and save it out, so we can append the new value
 
 		buf = (char *)Z_Malloc( len + 1 );
@@ -1093,7 +1102,7 @@ void CL_UpdateLevelHunkUsage( void ) {
 					Q_strcat( outbuftrav, len + 1, token );
 					Q_strcat( outbuftrav, len + 1, "\n" );
 				} else {
-					Com_Error( ERR_DROP, "hunkusage.dat file is corrupt\n" );
+					Q_strcat( outbuftrav, len + 1, "0\n" );
 				}
 			}
 		}
