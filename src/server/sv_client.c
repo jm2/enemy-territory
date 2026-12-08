@@ -281,7 +281,10 @@ void SV_DirectConnect( netadr_t from ) {
 	// NOTE TTimo: but we might need to store the protocol around for potential non http/ftp clients
 	version = atoi( Info_ValueForKey( userinfo, "protocol" ) );
 	if ( version != PROTOCOL_VERSION ) {
-		NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_prot]" PROTOCOL_MISMATCH_ERROR );
+		// until the challenge is checked, the source may be forged
+		if ( !SV_RateLimited( from ) ) {
+			NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_prot]" PROTOCOL_MISMATCH_ERROR );
+		}
 		Com_DPrintf( "    rejected connect from version %i\n", version );
 		return;
 	}
@@ -290,7 +293,9 @@ void SV_DirectConnect( netadr_t from ) {
 	qport = atoi( Info_ValueForKey( userinfo, "qport" ) );
 
 	if ( SV_TempBanIsBanned( from ) ) {
-		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", sv_tempbanmessage->string );
+		if ( !SV_RateLimited( from ) ) {
+			NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", sv_tempbanmessage->string );
+		}
 		return;
 	}
 
@@ -325,7 +330,9 @@ void SV_DirectConnect( netadr_t from ) {
 			}
 		}
 		if ( i == MAX_CHALLENGES ) {
-			NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_dialog]No or bad challenge for address.\n" );
+			if ( !SV_RateLimited( from ) ) {
+				NET_OutOfBandPrint( NS_SERVER, from, "print\n[err_dialog]No or bad challenge for address.\n" );
+			}
 			return;
 		}
 		// force the IP key/value pair so the game can filter based on ip
@@ -443,6 +450,7 @@ gotnewcl:
 	// build a new connection
 	// accept the new client
 	// this is the only place a client_t is ever initialized
+	SV_FreeClient( newcl );
 	*newcl = temp;
 	clientNum = newcl - svs.clients;
 	ent = SV_GentityNum( clientNum );
@@ -539,8 +547,8 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 			}
 		}
 
-		// Kill any download
-		SV_CloseDownload( drop );
+		// Kill any download, and messages not sent yet
+		SV_FreeClient( drop );
 	}
 
 	if ( ( !SV_GameIsSinglePlayer() ) || ( !isBot ) ) {
@@ -572,6 +580,7 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 
 	// nuke user info
 	SV_SetUserinfo( drop - svs.clients, "" );
+	drop->pendingUserinfo[0] = 0;
 
 	// if this was the last client on the server, send a heartbeat
 	// to the master so it is known the server is empty
@@ -750,6 +759,18 @@ static void SV_CloseDownload( client_t *cl ) {
 		}
 	}
 
+}
+
+/*
+==================
+SV_FreeClient
+
+Release what a client holds outside its client_t
+==================
+*/
+void SV_FreeClient( client_t *cl ) {
+	SV_CloseDownload( cl );
+	SV_Netchan_FreeQueue( cl );
 }
 
 /*
@@ -1504,15 +1525,86 @@ void SV_UserinfoChanged( client_t *cl ) {
 
 /*
 ==================
-SV_UpdateUserinfo_f
+SV_ClientRateLimited
+
+A player may do something burst times at once, and once more every msec
 ==================
 */
-static void SV_UpdateUserinfo_f( client_t *cl ) {
-	Q_strncpyz( cl->userinfo, Cmd_Argv( 1 ), sizeof( cl->userinfo ) );
+static qboolean SV_ClientRateLimited( client_t *cl, clientRate_t *rate, int burst, int msec ) {
+	int passed;
+
+	if ( cl->netchan.remoteAddress.type == NA_LOOPBACK || cl->netchan.remoteAddress.type == NA_BOT ) {
+		return qfalse;
+	}
+
+	passed = ( svs.time - rate->time ) / msec;
+	if ( passed < 0 || passed >= rate->count ) {
+		rate->time = svs.time;
+		rate->count = 0;
+	} else {
+		rate->time += passed * msec;
+		rate->count -= passed;
+	}
+
+	if ( rate->count >= burst ) {
+		return qtrue;
+	}
+	rate->count++;
+	return qfalse;
+}
+
+#define USERINFO_BURST  5
+#define USERINFO_MSEC   1000
+
+// more than menus, binds and the scoreboard send
+#define COMMAND_BURST   20
+#define COMMAND_MSEC    50
+
+/*
+==================
+SV_ApplyUserinfo
+==================
+*/
+static void SV_ApplyUserinfo( client_t *cl, const char *userinfo ) {
+	Q_strncpyz( cl->userinfo, userinfo, sizeof( cl->userinfo ) );
+	cl->pendingUserinfo[0] = 0;
 
 	SV_UserinfoChanged( cl );
 	// call prog code to allow overrides
 	VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
+}
+
+/*
+==================
+SV_ApplyPendingUserinfo
+
+Called every server frame
+==================
+*/
+void SV_ApplyPendingUserinfo( void ) {
+	int i;
+	client_t *cl;
+
+	for ( i = 0, cl = svs.clients ; i < sv_maxclients->integer ; i++, cl++ ) {
+		if ( cl->state >= CS_CONNECTED && cl->pendingUserinfo[0] &&
+			 !SV_ClientRateLimited( cl, &cl->userinfoRate, USERINFO_BURST, USERINFO_MSEC ) ) {
+			SV_ApplyUserinfo( cl, cl->pendingUserinfo );
+		}
+	}
+}
+
+/*
+==================
+SV_UpdateUserinfo_f
+==================
+*/
+static void SV_UpdateUserinfo_f( client_t *cl ) {
+	// every new name is a server command to every player
+	if ( SV_ClientRateLimited( cl, &cl->userinfoRate, USERINFO_BURST, USERINFO_MSEC ) ) {
+		Q_strncpyz( cl->pendingUserinfo, Cmd_Argv( 1 ), sizeof( cl->pendingUserinfo ) );
+		return;
+	}
+	SV_ApplyUserinfo( cl, Cmd_Argv( 1 ) );
 }
 
 typedef struct {
@@ -1563,6 +1655,11 @@ void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK, qb
 	if ( clientOK ) {
 		// pass unknown strings to the game
 		if ( !u->name && sv.state == SS_GAME ) {
+			// sv_floodProtect does nothing on a listen server
+			if ( SV_ClientRateLimited( cl, &cl->commandRate, COMMAND_BURST, COMMAND_MSEC ) ) {
+				Com_DPrintf( "client text ignored for %s: %s\n", cl->name, Cmd_Argv( 0 ) );
+				return;
+			}
 			VM_Call( gvm, GAME_CLIENT_COMMAND, cl - svs.clients );
 		}
 	} else if ( !bProcessed )     {
@@ -1881,6 +1978,9 @@ void SV_ExecuteClientMessage( client_t *cl, msg_t *msg ) {
 			 cl->messageAcknowledge > cl->gamestateMessageNum ) {
 			Com_DPrintf( "%s : dropped gamestate, resending\n", cl->name );
 			SV_SendClientGameState( cl );
+			if ( cl->state == CS_ZOMBIE ) {
+				return; // too many of them queued
+			}
 		}
 
 		// read optional clientCommand strings

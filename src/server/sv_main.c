@@ -138,6 +138,25 @@ char    *SV_ExpandNewlines( char *in ) {
 
 /*
 ======================
+SV_IsTextCommand
+
+Only shows a line of text
+======================
+*/
+static qboolean SV_IsTextCommand( const char *cmd ) {
+	static const char *names[] = { "print ", "cp ", "cpm ", "chat ", "tchat " };
+	int i;
+
+	for ( i = 0 ; i < sizeof( names ) / sizeof( names[0] ) ; i++ ) {
+		if ( !strncmp( cmd, names[i], strlen( names[i] ) ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+/*
+======================
 SV_AddServerCommand
 
 The given command will be transmitted to the client, and is guaranteed to
@@ -146,6 +165,13 @@ not have future snapshot_t executed before it is executed
 */
 void SV_AddServerCommand( client_t *client, const char *cmd ) {
 	int index, i;
+
+	// a client acknowledges nothing while it loads, so what the others do
+	// meanwhile must not fill its window
+	if ( client->state == CS_PRIMED && SV_IsTextCommand( cmd ) &&
+		 client->reliableSequence - client->reliableAcknowledge >= MAX_RELIABLE_COMMANDS / 2 ) {
+		return;
+	}
 
 	client->reliableSequence++;
 	// if we would be losing an old command that hasn't been acknowledged,
@@ -734,7 +760,7 @@ A flood from many forged sources can briefly refuse real clients; replies stay b
 #define RATE_BURST  10
 #define RATE_PERIOD 100
 
-static qboolean SV_RateLimited( netadr_t from ) {
+qboolean SV_RateLimited( netadr_t from ) {
 	static struct {
 		int tokens;
 		int last;
@@ -1165,6 +1191,8 @@ void SV_Frame( int msec ) {
 
 	// check timeouts
 	SV_CheckTimeouts();
+
+	SV_ApplyPendingUserinfo();
 
 	// send messages back to the clients
 	SV_SendClientMessages();

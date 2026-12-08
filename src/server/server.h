@@ -145,14 +145,22 @@ typedef enum {
 
 typedef struct netchan_buffer_s {
 	msg_t msg;
-	byte msgBuffer[MAX_MSGLEN];
 	char lastClientCommandString[MAX_STRING_CHARS];
 	struct netchan_buffer_s *next;
+	byte msgBuffer[1];                      // variable sized
 } netchan_buffer_t;
+
+typedef struct {
+	int time;                               // svs.time up to which count is worked off
+	int count;
+} clientRate_t;
 
 typedef struct client_s {
 	clientState_t state;
 	char userinfo[MAX_INFO_STRING];                 // name, etc
+	char pendingUserinfo[MAX_INFO_STRING];          // the newest, if it came too soon
+	clientRate_t userinfoRate;
+	clientRate_t commandRate;                       // commands for the game
 
 	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
 	int reliableSequence;                   // last added reliable message, not necesarily sent or acknowledged yet
@@ -364,6 +372,7 @@ extern cvar_t *sv_fullmsg;
 //
 void SV_FinalCommand( char *cmd, qboolean disconnect ); // ydnar: added disconnect flag so map changes can use this function as well
 void QDECL SV_SendServerCommand( client_t *cl, const char *fmt, ... ) Q_PRINTF_FORMAT( 2, 3 );
+qboolean SV_RateLimited( netadr_t from );
 
 
 void SV_AddOperatorCommands( void );
@@ -413,6 +422,8 @@ void SV_CopyClientName( char *dest, const char *src, int destsize );
 void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd );
 void SV_ClientMapRestarted( client_t *client );
 void SV_FreeClientNetChan( client_t* client );
+void SV_FreeClient( client_t *cl );
+void SV_ApplyPendingUserinfo( void );
 void SV_DropClient( client_t *drop, const char *reason );
 
 void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK, qboolean premaprestart );
@@ -538,6 +549,7 @@ void SV_ClipToEntity( trace_t *trace, const vec3_t start, const vec3_t mins, con
 //
 void SV_Netchan_Transmit( client_t *client, msg_t *msg );
 void SV_Netchan_TransmitNextFragment( client_t *client );
+void SV_Netchan_FreeQueue( client_t *client );
 qboolean SV_Netchan_Process( client_t *client, msg_t *msg );
 
 //bani - cl->downloadnotify

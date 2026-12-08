@@ -985,6 +985,11 @@ void SV_Shutdown( char *finalmsg ) {
 
 	// free server static data
 	if ( svs.clients ) {
+		int i;
+
+		for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
+			SV_FreeClient( &svs.clients[i] );
+		}
 
 		//Z_Free( svs.clients );
 		free( svs.clients );    // RF, avoid trying to allocate large chunk on a fragmented zone
