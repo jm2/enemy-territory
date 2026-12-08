@@ -1083,6 +1083,10 @@ void SV_Frame( int msec ) {
 	}
 
 	if ( !com_sv_running->integer ) {
+		// a dedicated server waiting for a map must not spin either
+		if ( com_dedicated->integer ) {
+			NET_Sleep( 50 );
+		}
 		return;
 	}
 

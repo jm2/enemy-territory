@@ -42,8 +42,9 @@
  * keys typed go to the console window: echoed there, and each line handed to
  * the engine as an SE_CONSOLE event by Sys_GetEvent, with Delete taking back
  * a character.  A line longer than the ring is cut, not overflowed.
- * Command keys, and every key in a game that is not dedicated, still reach
- * the game.  Sys_WaitEvent, which NET_Sleep and the name lookup wait in,
+ * No key or mouse event reaches a dedicated server's binds, not even a
+ * release; every key in a game that is not dedicated still reaches the game.
+ * Sys_WaitEvent, which NET_Sleep and the name lookup wait in,
  * passes its sleep to WaitNextEvent and reports Esc and Command-period.
  *
  * The runner extracts the real queue (Sys_QueEvent and its helpers),
@@ -1455,13 +1456,16 @@ static void Type( const char *text, int keyCode ) {
 	for ( ; *text ; text++ ) {
 		PostEvent( keyDown, ( keyCode << 8 ) | (unsigned char)*text );
 		Frame();
+		PostEvent( keyUp, ( keyCode << 8 ) | (unsigned char)*text );
+		Frame();
 	}
 }
 
 static void ConsoleDedicated( void ) {
+	int i;
+
 	dedicatedCvar.integer = 1;
 	Frame();
-	ClearCounts();
 	Type( "statux\bs\r", 0x24 );
 	Check( !strcmp( consoleLines, "status\n" ), "a line typed at the console is one console command" );
 	Type( "map q3dm1\r", 0x24 );
@@ -1475,12 +1479,20 @@ static void ConsoleDedicated( void ) {
 		"Delete takes back the line, and stops at its start" );
 	Check( !strcmp( echoed, "statux\033[D \033[Ds\nmap q3dm1\n\nquit"
 		"\033[D \033[D\033[D \033[D\033[D \033[D\033[D \033[D\n" ), "what is typed is echoed" );
-	Check( !AnyKeyDown() && !downEvents[K_ENTER] && !downEvents[K_BACKSPACE], "the console keys reach no game" );
-	/* Command-Q is still the menus' */
-	macModifiers = btnState | cmdKey;
+	/* Command-Shift-Q, with the mouse button down too */
+	macModifiers = cmdKey | shiftKey;
 	PostEvent( keyDown, ( 0x0C << 8 ) | 'q' );
 	Frame();
-	Check( downEvents['q'] == 1 && consoleEvents == 4, "a command key is not typed at the console" );
+	macModifiers = btnState;
+	PostEvent( keyUp, ( 0x0C << 8 ) | 'q' );
+	Frame();
+	Type( "\r", 0x24 );
+	Check( !strcmp( consoleLines, "status\nmap q3dm1\n\n\n\n" ) && consoleEvents == 5,
+		"a command key is not typed at the console" );
+	for ( i = 0 ; i < 256 ; i++ ) {
+		Check( !downEvents[i] && !upEvents[i], "a dedicated server's binds get no key, down or up" );
+	}
+	Check( numCharsTyped == 0, "or character" );
 }
 
 static void ConsoleLong( void ) {

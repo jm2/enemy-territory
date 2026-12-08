@@ -21,6 +21,9 @@
  * every write is gated, so viewlog 0 also stops output to a window the Shift
  * prompt opened; and a static module failure waits for Return.
  *
+ * Retro68's console does not check escape sequences, and printed text can come
+ * from the network, so none reaches it but the "\033[D" Delete is echoed with.
+ *
  * #5: Sys_Error closes the Sound Manager channel (SNDDMA_Shutdown) before
  * the alert, since a recursive error skips CL_Shutdown.
  *
@@ -139,6 +142,7 @@ void FakeConsoleWindowWrite( const char *s, int n ) {
 	size_t	length = strlen( windowText );
 
 	Check( windowOpen, "output only reaches an open window" );
+	Check( currentPort == &consolePort, "the console scrolls in its own port" );
 	if ( length + n < sizeof( windowText ) ) {
 		memcpy( windowText + length, s, n );
 		windowText[length + n] = '\0';
@@ -154,6 +158,7 @@ const char *FakeConsoleWindowReadLine( void ) {
 		return "";
 	}
 	Event( "read" );
+	Check( currentPort == &consolePort, "the console scrolls in its own port as it is typed in" );
 	for ( i = 0 ; i < (int)sizeof( line ) - 1 && typed && *typed ; ) {
 		line[i++] = *typed;
 		if ( *typed++ == '\n' ) {
@@ -527,9 +532,20 @@ static void CheckGetKeysAfterToolbox( void ) {
 }
 
 int main( int argc, char **argv ) {
-	int		result;
+	int		result, i;
 	char	longLine[1200];
 	char	longFile[1200];
+	/* what is printed, and what the console window is given */
+	static const char *escapes[][2] = {
+		{ "a\033[zb\n", "a[zb\n" },		/* unknown */
+		{ "\033[99B!\n", "[99B!\n" },		/* the cursor, down past the window */
+		{ "\033[2D!\n", "[2D!\n" },
+		{ "\033]0;name\007\n", "]0;name\007\n" },
+		{ "\033[", "[" },
+		{ "\033", "" },
+		{ "\033\033[D\n", "\033[D\n" },
+		{ "q\033[D \033[D", "q\033[D \033[D" }	/* Sys_ConsoleEvent's */
+	};
 
 	if ( argc != 2 ) {
 		fprintf( stderr, "usage: %s <scratch directory>\n", argv[0] );
@@ -604,6 +620,17 @@ int main( int argc, char **argv ) {
 	Sys_Print( "engine: mid-game\n" );
 	Check( strstr( windowText, "engine: mid-game\n" ) != NULL, "engine output reaches the window" );
 	Check( currentPort == &gamePort, "writing to the console window keeps the current port" );
+	/* no escape sequence reaches the window from what is printed, but Delete's */
+	for ( i = 0 ; i < (int)( sizeof( escapes ) / sizeof( escapes[0] ) ) ; i++ ) {
+		windowText[0] = '\0';
+		Sys_Print( escapes[i][0] );
+		Check( !strcmp( windowText, escapes[i][1] ), "an escape sequence is not obeyed" );
+	}
+	windowText[0] = '\0';
+	FakeFprintf( stderr, "%s", "error\033[z\n" );
+	Check( !strcmp( windowText, "error[z\n" ), "nor in an error" );
+	windowText[0] = '\0';
+	Check( _consolewrite( 1, "\033[D", 2 ) == 2 && !strcmp( windowText, "[" ), "nor in what lies past a write" );
 	/* #19: DoUpdate redraws the console window, and only that window */
 	Sys_ConsoleDraw( &gamePort );
 	Check( windowDraws == 0, "an update of the game window does not draw the console" );

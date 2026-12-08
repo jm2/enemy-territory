@@ -3,7 +3,7 @@
 Last updated: 2026-12-07. Target mod: `legacy` v2.86.2 (ET: Legacy tag `v2.86.2`,
 `fdb40f87`). Engine base: id's 2.60 GPL release in `src/`. Platform base: the
 Quake III Arena Mac OS 9 port (`~/Quake-III-Arena`), copied at `72dfd69f` and its Mac layer
-merged up to `bc1d12c8`.
+merged up to `12fa1103`.
 
 "Verified" below means run on this host. The Mac OS 9 results so far are from an emulator
 (`docs/target-run.md`); nothing has run on real hardware.

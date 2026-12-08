@@ -55,7 +55,8 @@ const char *FS_LoadedPakPureChecksums( void ) { return ""; }
 char *FS_ShiftStr( const char *string, int shift ) { return ""; }
 int FS_Read( void *buffer, int len, fileHandle_t f ) { return 0; }
 int FS_SV_FOpenFileRead( const char *name, fileHandle_t *f ) { return 0; }
-void NET_Sleep( int msec ) {}
+static int slept;
+void NET_Sleep( int msec ) { slept += msec; }
 qboolean Sys_IsLANAddress( netadr_t adr ) { return qfalse; }
 int Sys_Milliseconds( void ) { return 0; }
 qboolean Sys_StringToAdr( const char *s, netadr_t *a ) { return qfalse; }
@@ -487,6 +488,25 @@ static void Replies( void ) {
 	puts( "server flood: refusals to connect limited" );
 }
 
+/* A dedicated server waiting for a map gives the time to others; a client does not sleep. */
+static void NoMap( void ) {
+	cvar_t dedicated;
+
+	Reset();
+	slept = 0;
+	running.integer = 0;
+	SV_Frame( 50 );
+	CHECK( slept == 0 );
+	memset( &dedicated, 0, sizeof( dedicated ) );
+	dedicated.integer = 1;
+	com_dedicated = &dedicated;
+	SV_Frame( 50 );
+	CHECK( slept == 50 );    /* before: spun */
+	com_dedicated = &zero;
+	running.integer = 1;
+	puts( "server flood: no map, no spin" );
+}
+
 int main( void ) {
 	maxclients.integer = CLIENTS;
 	fps.integer = 20;
@@ -512,6 +532,7 @@ int main( void ) {
 	Replies();
 	Userinfo();
 	Commands();
+	NoMap();
 	puts( "server flood: all passed" );
 	return 0;
 }
