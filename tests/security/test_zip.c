@@ -13,7 +13,8 @@ void QDECL Com_Printf( const char *fmt, ... ) { (void)fmt; }
 void QDECL Com_Error( int level, const char *fmt, ... ) { fprintf( stderr, "FAIL: Com_Error %s\n", fmt ); exit( 1 ); }
 void Com_Memset( void *d, const int v, const size_t n ) { memset( d, v, n ); }
 void Com_Memcpy( void *d, const void *s, const size_t n ) { memcpy( d, s, n ); }
-void *Z_Malloc( int size ) { void *p; if ( size < 0 ) { fprintf( stderr, "FAIL: negative alloc\n" ); exit( 1 ); } p = calloc( 1, size ? size : 1 ); if ( !p ) abort(); return p; }
+static int biggest;
+void *Z_Malloc( int size ) { void *p; if ( size > biggest ) biggest = size; if ( size < 0 ) { fprintf( stderr, "FAIL: negative alloc\n" ); exit( 1 ); } p = calloc( 1, size ? size : 1 ); if ( !p ) abort(); return p; }
 void Z_Free( void *p ) { free( p ); }
 #ifdef ZONE_DEBUG
 #error
@@ -22,7 +23,7 @@ void Z_Free( void *p ) { free( p ); }
 static char path[512];
 
 // FS_LoadZipFile and what it needs, cut from files.c by run.sh
-int fs_checksumFeed, fs_packFiles;
+int fs_checksumFeed, fs_packFiles, fs_packIndexBytes;
 unsigned Com_BlockChecksum( const void *b, int n ) { (void)b; return n; }
 unsigned Com_BlockChecksumKey( void *b, int n, int k ) { (void)b; (void)k; return n; }
 #include ZIP_INC
@@ -73,6 +74,66 @@ static void Put( const byte *d, int n ) {
 	fclose( f );
 }
 
+// a pk3 of empty files: only the directory, which is all FS_LoadZipFile reads
+static void PutDirectory( int count, int nameLength ) {
+	FILE *f = fopen( path, "wb" );
+	byte h[46], e[22];
+	char name[256];
+	int i, size = count * ( 46 + nameLength );
+
+	for ( i = 0; i < count; i++ ) {
+		memset( h, 0, sizeof( h ) );
+		memcpy( h, "PK\1\2", 4 );
+		h[28] = nameLength;
+		memset( name, 'a', sizeof( name ) );
+		name[0] += i & 15; name[1] += ( i >> 4 ) & 15; name[2] += ( i >> 8 ) & 15; name[3] += i >> 12;
+		fwrite( h, 1, 46, f );
+		fwrite( name, 1, nameLength, f );
+	}
+	memset( e, 0, sizeof( e ) );
+	memcpy( e, "PK\5\6", 4 );
+	e[8] = e[10] = count & 255; e[9] = e[11] = count >> 8;
+	for ( i = 0; i < 4; i++ ) e[12 + i] = size >> ( 8 * i );
+	fwrite( e, 1, 22, f );
+	fclose( f );
+}
+
+static void FreePack( pack_t *pack ) {
+	unzClose( pack->handle );
+	Z_Free( pack->buildBuffer );
+	Z_Free( pack );
+}
+
+// pk3s with more files than the zone can index, as a server's download may be
+static void BigDirectories( void ) {
+	static const struct { const char *dir, *file; int required; } names[] = {
+		{ "etmain", "pak0.pk3", 1 }, { "etmain", "pak2.pk3", 1 }, { "etmain", "mp_bin.pk3", 1 }, { "legacy", "legacy_v2.86.2.pk3", 1 },
+		{ "etmain", "PAK0.PK3", 1 }, { "etmain", "pak0.evil.pk3", 0 }, { "etmain", "pak0", 0 }, { "legacy", "pak0.pk3", 0 },
+		{ "etmain", "legacy_v2.86.2.pk3", 0 }, { "legacy", "legacy_v2.86.2.0badf00d.pk3", 0 }, { "legacy", "legacy_v2.86.3.pk3", 0 }, { "a", "b", 0 } };
+	pack_t *packs[64], *pack;
+	int i, n;
+
+	for ( i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		if ( !FS_RequiredPak( names[i].dir, names[i].file ) != !names[i].required ) { fprintf( stderr, "FAIL: required pak %s/%s\n", names[i].dir, names[i].file ); exit( 1 ); }
+	}
+	fs_packIndexBytes = biggest = 0;
+	PutDirectory( 65535, 100 );
+	if ( FS_LoadZipFile( path, "big.pk3", qfalse ) || biggest > MAX_PACK_INDEX_BYTES || fs_packIndexBytes ) { fprintf( stderr, "FAIL: big directory\n" ); exit( 1 ); }
+	pack = FS_LoadZipFile( path, "pak0.pk3", qtrue );
+	if ( !pack || pack->numfiles != 65535 || fs_packIndexBytes ) { fprintf( stderr, "FAIL: required pak\n" ); exit( 1 ); }
+	FreePack( pack );
+
+	PutDirectory( 8000, 20 );
+	for ( n = 0; n < 64 && ( packs[n] = FS_LoadZipFile( path, "some.pk3", qfalse ) ) != NULL; n++ ) ;
+	if ( n < 8 || n == 64 || fs_packIndexBytes > MAX_PACK_INDEX_BYTES ) { fprintf( stderr, "FAIL: %d directories\n", n ); exit( 1 ); }
+	Put( zip_seed, zip_seed_len );
+	pack = FS_LoadZipFile( path, "small.pk3", qfalse );
+	if ( !pack ) { fprintf( stderr, "FAIL: a small pk3 fits after a big one did not\n" ); exit( 1 ); }
+	FreePack( pack );
+	while ( n-- ) FreePack( packs[n] );
+	fs_packIndexBytes = 0;
+}
+
 int main( void ) {
 	static byte m[1 << 20];
 	int i, r, k, good;
@@ -94,11 +155,9 @@ int main( void ) {
 	{
 		pack_t *pack;
 		Put( zip_seed, zip_seed_len );
-		pack = FS_LoadZipFile( path, "test.pk3" );
+		pack = FS_LoadZipFile( path, "test.pk3", qfalse );
 		if ( !pack || pack->numfiles != 4 || !pack->buildBuffer[3].name[0] ) { fprintf( stderr, "FAIL: good pack\n" ); return 1; }
-		unzClose( pack->handle );
-		Z_Free( pack->buildBuffer );
-		Z_Free( pack );
+		FreePack( pack );
 	}
 
 	// a stored entry that declares more than it holds: the first entry is stored
@@ -114,17 +173,19 @@ int main( void ) {
 	i = Find( m, zip_seed_len, 0x02014b50 );
 	m[i + 29] = 2;
 	Put( m, zip_seed_len );
-	if ( FS_LoadZipFile( path, "test.pk3" ) ) { fprintf( stderr, "FAIL: long name\n" ); return 1; }
+	if ( FS_LoadZipFile( path, "test.pk3", qfalse ) ) { fprintf( stderr, "FAIL: long name\n" ); return 1; }
 
 	// more entries claimed than the directory holds
 	memcpy( m, zip_seed, zip_seed_len );
 	i = Find( m, zip_seed_len, 0x06054b50 );
 	m[i + 8] = 200; m[i + 10] = 200;
 	Put( m, zip_seed_len );
-	if ( FS_LoadZipFile( path, "test.pk3" ) ) { fprintf( stderr, "FAIL: false entry count\n" ); return 1; }
+	if ( FS_LoadZipFile( path, "test.pk3", qfalse ) ) { fprintf( stderr, "FAIL: false entry count\n" ); return 1; }
 
+	BigDirectories();
 	srand( 7 );
 	for ( r = 0; r < 60000; r++ ) {
+		fs_packIndexBytes = 0;
 		int tail = zip_seed_len > 200 ? zip_seed_len - 200 : 0;
 		memcpy( m, zip_seed, zip_seed_len );
 		for ( k = 1 + rand() % 6; k > 0; k-- ) {
@@ -134,12 +195,8 @@ int main( void ) {
 		Put( m, zip_seed_len );
 		Walk();
 		{
-			pack_t *pack = FS_LoadZipFile( path, "test.pk3" );
-			if ( pack ) {
-				unzClose( pack->handle );
-				Z_Free( pack->buildBuffer );
-				Z_Free( pack );
-			}
+			pack_t *pack = FS_LoadZipFile( path, "test.pk3", qfalse );
+			if ( pack ) FreePack( pack );
 		}
 	}
 	unlink( path );

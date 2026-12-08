@@ -542,6 +542,7 @@ static void CL_CheckStaticModServer( const char *systemInfo ) {
 }
 #endif
 
+#define MAX_SERVER_CVARS    128     // a stock server sets about 20, most of them the engine's own
 void CL_SystemInfoChanged( void ) {
 	char            *systemInfo;
 	const char      *s, *t;
@@ -602,6 +603,14 @@ void CL_SystemInfoChanged( void ) {
 		// A cvar the server creates is CVAR_SERVER_CREATED, so this or a later
 		// server may set it again, and CVAR_ROM until something registers it
 		flags = Cvar_Flags( key );
+		// enough of them, or long enough, would fill MAX_CVARS or the small zone, which is fatal
+		if ( flags == -1 || ( flags & CVAR_SERVER_CREATED ) ) {
+			if ( strlen( key ) >= MAX_CVAR_VALUE_STRING || strlen( value ) >= MAX_CVAR_VALUE_STRING ||
+				 ( flags == -1 && Cvar_CountFlags( CVAR_SERVER_CREATED ) >= MAX_SERVER_CVARS ) ) {
+				Com_DPrintf( S_COLOR_YELLOW "WARNING: too many or too long cvars from the server, ignoring %s\n", key );
+				continue;
+			}
+		}
 		if ( flags == -1 ) {
 			Cvar_Get( key, value, CVAR_SERVER_CREATED | CVAR_ROM );
 			continue;

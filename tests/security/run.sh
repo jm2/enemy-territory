@@ -53,10 +53,24 @@ s=open('src/qcommon/files.c',encoding='latin-1').read()
 a=s.index('#define MAX_ZPATH'); b=s.index('} pack_t;',a)+len('} pack_t;\n')
 c=s.index('static long FS_HashFileName'); d=s.index('\n}\n',c)+3
 e=s.index('static pack_t *FS_LoadZipFile('); f=s.index('\n}\n',e)+3
-open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[c:d]+s[e:f])
+def fn(sig):
+    g=s.index(sig); return s[g:s.index('\n}\n',g)+3]
+g=s.index('#define MAX_PACK_INDEX_BYTES'); h=s.index('\n',g)+1
+open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[g:h]+s[c:d]+s[e:f]+
+    fn('qboolean FS_FilenameCompare(')+fn('qboolean FS_idPak( char *pak, char *base ) {')+fn('static qboolean FS_RequiredPak('))
 Z
 "$CC" $FLAGS "-DZIP_INC=\"$OUT/zip.inc\"" tests/security/test_zip.c src/qcommon/unzip.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/zip"
 "$OUT/zip"
+# hunkusage.dat: the two readers and the rewriter alone, their files need the whole engine
+python3 - "$OUT/hunkusage.inc" <<'H'
+import sys
+out=''
+for p,sig in (('src/client/cl_cgame.c','void CL_SetExpectedHunkUsage('),('src/client/cl_cgame.c','void CL_UpdateLevelHunkUsage( void ) {'),('src/server/sv_init.c','void SV_SetExpectedHunkUsage(')):
+    s=open(p,encoding='latin-1').read(); a=s.index(sig); out+=s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(out)
+H
+"$CC" $FLAGS "-DHUNKUSAGE_INC=\"$OUT/hunkusage.inc\"" tests/security/test_hunkusage.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/hunkusage"
+"$OUT/hunkusage"
 # COM_ParseExt, Info_SetValueForKey and va from q_shared.c, and tab completion's FindMatches
 # with the statics it works on, verbatim from common.c (adapted from Quake III 7ef6c86b)
 python3 - "$OUT/findmatches.inc" <<'F'

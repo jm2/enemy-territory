@@ -264,6 +264,9 @@ static int fs_readCount;                    // total bytes read
 static int fs_loadCount;                    // total files read
 static int fs_loadStack;                    // total files in memory
 static int fs_packFiles;                    // total number of files in packs
+static int fs_packIndexBytes;               // zone taken by the packs the game can do without
+// and the most it may be. The Mac's zone is 10 MB, and a stock game's use of it about 2
+#define MAX_PACK_INDEX_BYTES    ( 4 * 1024 * 1024 )
 
 static int fs_fakeChkSum;
 static int fs_checksumFeed;
@@ -2190,7 +2193,7 @@ Creates a new pak_t in the search chain for the contents
 of a zip file.
 =================
 */
-static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
+static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean required )
 {
 	fileInPack_t	*buildBuffer = NULL;
 	pack_t			*pack = NULL;
@@ -2205,6 +2208,7 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 	int				*fs_headerLongs = NULL;
 	char			*namePtr;
 	int				nameBytes;
+	int				indexBytes = 0;
 
 	fs_numHeaderLongs = 0;
 
@@ -2237,6 +2241,15 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 	}
 	if (gi.number_entry > (unsigned long)((INT_MAX - len) / sizeof(fileInPack_t)))
 		goto invalid;
+
+	// a full zone ends the game, and would at every start while the file is there
+	if (!required) {
+		indexBytes = sizeof( pack_t ) + len + gi.number_entry * ( sizeof( fileInPack_t ) + sizeof( fileInPack_t * ) );
+		if (indexBytes > MAX_PACK_INDEX_BYTES - fs_packIndexBytes) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: too many files in pk3s, %s not loaded\n", basename );
+			goto invalid;
+		}
+	}
 
 	buildBuffer = Z_Malloc( (gi.number_entry * sizeof( fileInPack_t )) + len );
 	namePtr = ((char *) buildBuffer) + gi.number_entry * sizeof( fileInPack_t );
@@ -2308,6 +2321,7 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename )
 
 	pack->buildBuffer = buildBuffer;
 	fs_packFiles += (int)gi.number_entry;
+	fs_packIndexBytes += indexBytes;
 	return pack;
 
 invalid:
@@ -3001,6 +3015,27 @@ static int QDECL paksort( const void *a, const void *b ) {
 
 /*
 ================
+FS_RequiredPak
+
+id's paks and the linked-in mod's, which a server's pk3s must not keep out.
+No server can make the client download one of these names over them.
+================
+*/
+static qboolean FS_RequiredPak( const char *dir, const char *file ) {
+	char name[MAX_OSPATH];
+	int len;
+
+	Com_sprintf( name, sizeof( name ), "%s/%s", dir, file );
+	len = strlen( name ) - 4;
+	if ( len < 0 || Q_stricmp( name + len, ".pk3" ) ) {
+		return qfalse;
+	}
+	name[len] = 0;
+	return FS_idPak( name, BASEGAME ) || !FS_FilenameCompare( name, ET_LEGACY_GAME "/" ET_LEGACY_PAK );
+}
+
+/*
+================
 FS_AddGameDirectory
 
 Sets fs_gamedir, adds the directory to the head of the path,
@@ -3077,7 +3112,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 // jpw
 */
 		pakfile = FS_BuildOSPath( path, dir, sorted[i] );
-		if ( ( pak = FS_LoadZipFile( pakfile, sorted[i] ) ) == 0 ) {
+		if ( ( pak = FS_LoadZipFile( pakfile, sorted[i], FS_RequiredPak( dir, sorted[i] ) ) ) == 0 ) {
 			continue;
 		}
 		// store the game name for downloading
@@ -3398,6 +3433,8 @@ static void FS_Startup( const char *gameName ) {
 	cvar_t  *fs;
 
 	Com_Printf( "----- FS_Startup -----\n" );
+
+	fs_packFiles = fs_packIndexBytes = 0;
 
 	fs_debug = Cvar_Get( "fs_debug", "0", 0 );
 	fs_copyfiles = Cvar_Get( "fs_copyfiles", "0", CVAR_INIT );
