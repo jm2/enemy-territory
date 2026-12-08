@@ -373,6 +373,9 @@ void SV_DirectConnect( netadr_t from ) {
 			Com_Printf( "%s:reconnect\n", NET_AdrToString( from ) );
 			newcl = cl;
 
+			// the slot is overwritten below
+			SV_FreeClient( newcl );
+
 			// this doesn't work because it nukes the players userinfo
 
 //			// disconnect the client from the game first so any flags the
@@ -539,8 +542,8 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 			}
 		}
 
-		// Kill any download
-		SV_CloseDownload( drop );
+		// Kill any download, and messages not sent yet
+		SV_FreeClient( drop );
 	}
 
 	if ( ( !SV_GameIsSinglePlayer() ) || ( !isBot ) ) {
@@ -550,8 +553,6 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 		SV_SendServerCommand( NULL, "cpm \"%s" S_COLOR_WHITE " %s\n\"", drop->name, reason );
 //		SV_SendServerCommand( NULL, "print \"[lof]%s" S_COLOR_WHITE " [lon]%s\n\"", drop->name, reason );
 	}
-
-	SV_Netchan_FreeQueue( drop );
 
 	Com_DPrintf( "Going to CS_ZOMBIE for %s\n", drop->name );
 	drop->state = CS_ZOMBIE;        // become free in a few seconds
@@ -752,6 +753,18 @@ static void SV_CloseDownload( client_t *cl ) {
 		}
 	}
 
+}
+
+/*
+==================
+SV_FreeClient
+
+Release what a client holds outside its client_t
+==================
+*/
+void SV_FreeClient( client_t *cl ) {
+	SV_CloseDownload( cl );
+	SV_Netchan_FreeQueue( cl );
 }
 
 /*

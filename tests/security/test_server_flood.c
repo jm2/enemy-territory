@@ -1,5 +1,6 @@
 /* What a hostile player can make a host do, with the real server files:
- * - messages queued behind a fragmented one are bounded, in order, and freed.
+ * - messages queued behind a fragmented one are bounded, in order, and freed;
+ * - so are a download's file and blocks, on a reconnect or at shutdown too.
  * Run under ASan and UBSan. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +105,13 @@ int QDECL VM_Call( vm_t *vm, int callNum, ... ) {
 #define CLIENTS 4
 #define FRAGMENT_SIZE 1300    /* net_chan.c */
 #define QPORT   0x1234
+
+static void Start( void ) {
+	svs.time = 100000;
+	svs.clients = calloc( CLIENTS, sizeof( client_t ) );
+	svs.numSnapshotEntities = 1024;
+	svs.snapshotEntities = calloc( svs.numSnapshotEntities, sizeof( entityState_t ) );
+}
 
 static void Reset( void ) {
 	int i;
@@ -241,6 +249,50 @@ static void Queue( void ) {
 	puts( "server flood: queued messages bounded, in order and freed" );
 }
 
+static void Connect( client_t *cl, const char *userinfo ) {
+	netadr_t from = cl->netchan.remoteAddress;
+
+	svs.challenges[0].adr = from;
+	svs.challenges[0].challenge = 1234;
+	Cmd_TokenizeString( va( "connect \"\\protocol\\%i\\challenge\\1234\\qport\\%i%s\"", PROTOCOL_VERSION, QPORT, userinfo ) );
+	SV_DirectConnect( from );
+}
+
+static void Download( client_t *cl ) {
+	int i;
+
+	SV_SendClientGameState( cl );
+	SV_SendClientGameState( cl );
+	cl->download = 5;
+	files++;
+	for ( i = 0; i < MAX_DOWNLOAD_WINDOW; i++ ) {
+		cl->downloadBlocks[i] = Z_Malloc( MAX_DOWNLOAD_BLKSIZE );
+	}
+}
+
+/* What a slot holds is released before the slot is overwritten. */
+static void Slots( void ) {
+	client_t *cl = &svs.clients[1];
+	int i;
+
+	Reset();
+	for ( i = 0; i < 100; i++ ) {
+		Download( cl );
+		CHECK( files == 1 && zoneBlocks == 1 + MAX_DOWNLOAD_WINDOW );
+		svs.time += 4000;
+		Connect( cl, "\\name\\player" );
+		CHECK( cl->state == CS_CONNECTED && files == 0 && zoneBlocks == 0 );
+	}
+
+	Reset();
+	Download( cl );
+	Download( &svs.clients[2] );
+	SV_Shutdown( "" );
+	CHECK( files == 0 && zoneBlocks == -MAX_CONFIGSTRINGS );
+	Start();
+	puts( "server flood: downloads and queues freed with their slot" );
+}
+
 int main( void ) {
 	maxclients.integer = CLIENTS;
 	fps.integer = 20;
@@ -258,12 +310,11 @@ int main( void ) {
 	sv_privateClients = sv_minPing = sv_maxPing = sv_killserver = sv_lanForceRate = sv_maxRate = sv_dl_maxRate = &zero;
 	sv_pure = sv_floodProtect = sv_padPackets = sv_showAverageBPS = sv_onlyVisibleClients = sv_showloss = &zero;
 	sv_packetloss = sv_packetdelay = &zero;
+	Swap_Init();
 	Netchan_Init( 0 );
-	svs.time = 100000;
-	svs.clients = calloc( CLIENTS, sizeof( client_t ) );
-	svs.numSnapshotEntities = 1024;
-	svs.snapshotEntities = calloc( svs.numSnapshotEntities, sizeof( entityState_t ) );
+	Start();
 	Queue();
+	Slots();
 	puts( "server flood: all passed" );
 	return 0;
 }
