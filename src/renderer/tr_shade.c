@@ -237,7 +237,7 @@ static void R_BindAnimatedImage( textureBundle_t *bundle ) {
 
 	// it is necessary to do this messy calc to make sure animations line up
 	// exactly with waveforms of the same frequency
-	index = myftol( tess.shaderTime * bundle->imageAnimationSpeed * FUNCTABLE_SIZE );
+	index = R_Ftol( tess.shaderTime * bundle->imageAnimationSpeed * FUNCTABLE_SIZE );
 	index >>= FUNCTABLE_SIZE2;
 
 	if ( index < 0 ) {
@@ -593,7 +593,7 @@ static void DynamicLightSinglePass( void ) {
 			}
 
 			// optimizations
-			if ( modulate < ( 1.0f / 128.0f ) ) {
+			if ( !( modulate >= ( 1.0f / 128.0f ) ) ) {    // or NaN
 				continue;
 			} else if ( modulate > 1.0f ) {
 				modulate = 1.0f;
@@ -733,7 +733,7 @@ static void DynamicLightPass( void ) {
 			}
 
 			// optimizations
-			if ( modulate < ( 1.0f / 128.0f ) ) {
+			if ( !( modulate >= ( 1.0f / 128.0f ) ) ) {    // or NaN
 				continue;
 			} else if ( modulate > 1.0f ) {
 				modulate = 1.0f;
@@ -995,7 +995,7 @@ static void ComputeColors( shaderStage_t *pStage ) {
 				} else if ( alpha < 0.0 ) {
 					alpha = 0.0;
 				}
-				tess.svars.colors[i][3] = (byte)( alpha );
+				tess.svars.colors[i][3] = (byte)R_FloatToInt( alpha );
 				continue;
 			}
 
@@ -1061,7 +1061,7 @@ static void ComputeColors( shaderStage_t *pStage ) {
 				alpha = 0xff;
 			} else
 			{
-				alpha = len * 0xff;
+				alpha = (byte)R_FloatToInt( len * 0xff );
 			}
 
 			tess.svars.colors[i][3] = alpha;

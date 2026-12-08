@@ -216,7 +216,7 @@ int R_ComputeLOD( trRefEntity_t *ent ) {
 		}
 
 		flod *= tr.currentModel->numLods;
-		lod = myftol( flod );
+		lod = R_Ftol( flod );
 
 		if ( lod < 0 ) {
 			lod = 0;

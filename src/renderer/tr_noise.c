@@ -58,6 +58,21 @@ void R_NoiseInit( void ) {
 	}
 }
 
+/*
+The cell a coordinate is in, from 0 to NOISE_SIZE - 1, as the noise repeats. A float past an
+int's range is a multiple of NOISE_SIZE.
+*/
+static int NoiseCell( float v, float *frac ) {
+	float cell = floor( v );
+
+	if ( !( cell >= -2147483648.0f && cell < 2147483648.0f ) ) {
+		*frac = 0;
+		return 0;
+	}
+	*frac = v - cell;
+	return (int)cell & NOISE_MASK;
+}
+
 float R_NoiseGet4f( float x, float y, float z, float t ) {
 	int i;
 	int ix, iy, iz, it;
@@ -66,14 +81,10 @@ float R_NoiseGet4f( float x, float y, float z, float t ) {
 	float back[4];
 	float fvalue, bvalue, value[2], finalvalue;
 
-	ix = ( int ) floor( x );
-	fx = x - ix;
-	iy = ( int ) floor( y );
-	fy = y - iy;
-	iz = ( int ) floor( z );
-	fz = z - iz;
-	it = ( int ) floor( t );
-	ft = t - it;
+	ix = NoiseCell( x, &fx );
+	iy = NoiseCell( y, &fy );
+	iz = NoiseCell( z, &fz );
+	it = NoiseCell( t, &ft );
 
 	for ( i = 0; i < 2; i++ )
 	{

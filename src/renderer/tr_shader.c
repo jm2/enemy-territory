@@ -3202,17 +3202,42 @@ next label as its body, a label with no body took the next label with it, and
 an empty token ended the walk. Here only an unquoted lone brace, as
 COM_ParseExt returns it, counts; a stray "}" and a body with no label are
 skipped; a label not followed by "{" leaves the next token to be read as a
-label; an empty token is passed over. A body still ends at the brace that
-closes it, so a missing "}" swallows text up to the end of its file.
-ParseShader still reads a quoted brace as a brace, as retail.
+label; an empty token is passed over. A body ends at the brace that closes it,
+or, if that is missing, at a label ShaderTextLabel knows, and otherwise at the
+end of its file. ParseShader still reads a quoted brace as a brace, as retail.
 */
 static qboolean ShaderTextBrace( const char *token, const char *end, char brace ) {
 	// an unquoted token ends just past its last character, a quoted one past its quote
 	return token[0] == brace && !token[1] && end && end[-1] == brace;
 }
 
+/*
+Where the token begins, if it can only be the next label, NULL if not: a path that
+begins a line, with "{" after it. In a body ParseShader takes, a line begins with a
+keyword or a brace, and no keyword has a '/'.
+*/
+static char *ShaderTextLabel( const char *token, char *end ) {
+	char *start, *p;
+
+	if ( !end || !strchr( token, '/' ) ) {
+		return NULL;
+	}
+	start = end - strlen( token );
+	if ( strncmp( start, token, strlen( token ) ) ) {
+		return NULL;    // quoted
+	}
+	// the body's "{" is before it, so this stops inside the text
+	for ( p = start - 1; *p == ' ' || *p == '\t' || *p == '\r'; p-- ) {
+	}
+	if ( *p != '\n' ) {
+		return NULL;
+	}
+	token = COM_ParseExt( &end, qtrue );
+	return ShaderTextBrace( token, end, '{' ) ? start : NULL;
+}
+
 static void SkipShaderBody( char **text ) {
-	char *token;
+	char *token, *label;
 	int depth = 1;
 
 	do {
@@ -3221,6 +3246,9 @@ static void SkipShaderBody( char **text ) {
 			depth++;
 		} else if ( ShaderTextBrace( token, *text, '}' ) ) {
 			depth--;
+		} else if ( ( label = ShaderTextLabel( token, *text ) ) != NULL ) {
+			*text = label;
+			return;
 		}
 	} while ( depth && *text );
 }

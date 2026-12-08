@@ -458,6 +458,9 @@ void ChopWindingInPlace( winding_t **inout, vec3_t normal, vec_t dist, vec_t eps
 	}
 	maxpts = in->numpoints + 4;   // cant use counts[0]+2 because
 								  // of fp grouping errors
+	if ( maxpts < in->numpoints + in->numpoints / 2 ) {
+		maxpts = in->numpoints + in->numpoints / 2;    // every point on the other side from the last
+	}
 
 	f = AllocWinding( maxpts );
 
