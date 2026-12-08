@@ -58,27 +58,26 @@ extern "C" void Sys_ConsoleDraw( GrafPtr window ) {
 	Console::currentInstance->Draw();
 }
 
-// Retro68's console obeys ANSI escape sequences without checking them: an
-// unknown letter ends the program, and a cursor moved off the window writes
-// outside its buffer.  What is printed includes what anyone sends a server, so
-// the only sequence let through is the cursor left that Sys_ConsoleEvent's
-// Delete prints.
-static void Sys_ConsoleWrite( const char *s, size_t count ) {
-	char	out[256];
-	size_t	i, n;
+// Retro68's console obeys escape sequences without checking them: an unknown
+// one ends the program, and one that moves the cursor off the window makes the
+// next character a write outside the console's memory. What is printed includes
+// text from strangers (a bad rcon, chat, names), so every ESC is left out but
+// that of the "\033[D" Sys_ConsoleEvent erases with, which stops at column 0.
+static void Sys_ConsoleWriteText( const char *text, size_t count ) {
+	size_t	i, start;
 
-	for ( i = n = 0 ; i < count ; i++ ) {
-		if ( s[i] == '\033' && ( count - i < 3 || s[i + 1] != '[' || s[i + 2] != 'D' ) ) {
+	start = 0;
+	for ( i = 0 ; i < count ; i++ ) {
+		if ( text[i] != '\033' || ( count - i > 2 && text[i+1] == '[' && text[i+2] == 'D' ) ) {
 			continue;
 		}
-		out[n++] = s[i];
-		if ( n == sizeof( out ) ) {
-			Console::currentInstance->write( out, n );
-			n = 0;
+		if ( i > start ) {
+			Console::currentInstance->write( text + start, i - start );
 		}
+		start = i + 1;
 	}
-	if ( n ) {
-		Console::currentInstance->write( out, n );
+	if ( count > start ) {
+		Console::currentInstance->write( text + start, count - start );
 	}
 }
 
@@ -103,7 +102,7 @@ extern "C" ssize_t _consolewrite( int fd, const void *buf, size_t count ) {
 	}
 	GetPort( &save );
 	SetPort( consoleWindow );
-	Sys_ConsoleWrite( (const char *)buf, count );
+	Sys_ConsoleWriteText( (const char *)buf, count );
 	SetPort( save );
 	return count;
 }
