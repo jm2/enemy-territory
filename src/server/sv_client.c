@@ -551,6 +551,8 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 //		SV_SendServerCommand( NULL, "print \"[lof]%s" S_COLOR_WHITE " [lon]%s\n\"", drop->name, reason );
 	}
 
+	SV_Netchan_FreeQueue( drop );
+
 	Com_DPrintf( "Going to CS_ZOMBIE for %s\n", drop->name );
 	drop->state = CS_ZOMBIE;        // become free in a few seconds
 
@@ -1881,6 +1883,9 @@ void SV_ExecuteClientMessage( client_t *cl, msg_t *msg ) {
 			 cl->messageAcknowledge > cl->gamestateMessageNum ) {
 			Com_DPrintf( "%s : dropped gamestate, resending\n", cl->name );
 			SV_SendClientGameState( cl );
+			if ( cl->state == CS_ZOMBIE ) {
+				return; // too many of them queued
+			}
 		}
 
 		// read optional clientCommand strings

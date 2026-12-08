@@ -141,6 +141,9 @@ open(sys.argv[1],'w',encoding='latin-1').write(inc)
 S
 "$CC" $FLAGS "-DSERVER_INC=\"$OUT/server.inc\"" tests/security/test_server_state.c src/qcommon/msg.c src/qcommon/huffman.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/server"
 "$OUT/server"
+# What a hostile player can make a host do: whole server files, less what the linker finds unused
+"$CC" $FLAGS -ffunction-sections -fdata-sections tests/security/test_server_flood.c src/server/sv_client.c src/server/sv_init.c src/server/sv_main.c src/server/sv_net_chan.c src/server/sv_snapshot.c src/qcommon/cmd.c src/qcommon/net_chan.c src/qcommon/msg.c src/qcommon/huffman.c src/game/q_shared.c src/game/q_math.c -Wl,--gc-sections -lm -o "$OUT/flood"
+ASAN_OPTIONS=detect_leaks=0 "$OUT/flood"
 for t in msg; do
     "$CC" $FLAGS tests/security/test_$t.c src/qcommon/msg.c src/qcommon/huffman.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/$t"
     "$OUT/$t"

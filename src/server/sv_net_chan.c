@@ -134,6 +134,25 @@ static void SV_Netchan_Decode( client_t *client, msg_t *msg ) {
 	}
 }
 
+// an ordinary client never has more than a resent gamestate and the two
+// messages of SV_FinalCommand waiting
+#define MAX_QUEUED_MESSAGES 4
+
+/*
+=================
+SV_Netchan_FreeQueue
+=================
+*/
+void SV_Netchan_FreeQueue( client_t *client ) {
+	netchan_buffer_t *netbuf;
+
+	while ( ( netbuf = client->netchan_start_queue ) != NULL ) {
+		client->netchan_start_queue = netbuf->next;
+		Z_Free( netbuf );
+	}
+	client->netchan_end_queue = NULL;
+}
+
 /*
 =================
 SV_Netchan_TransmitNextFragment
@@ -204,11 +223,22 @@ void SV_Netchan_Transmit( client_t *client, msg_t *msg ) {   //int length, const
 
 	if ( client->netchan.unsentFragments ) {
 		netchan_buffer_t *netbuf;
+		int queued = 0;
 		//Com_DPrintf("SV_Netchan_Transmit: there are unsent fragments remaining\n");
-		netbuf = (netchan_buffer_t *)Z_Malloc( sizeof( netchan_buffer_t ) );
+
+		for ( netbuf = client->netchan_start_queue ; netbuf ; netbuf = netbuf->next ) {
+			queued++;
+		}
+		if ( queued < MAX_QUEUED_MESSAGES ) {
+			netbuf = (netchan_buffer_t *)Z_TryTagMalloc( sizeof( netchan_buffer_t ) + msg->cursize, TAG_GENERAL );
+		}
+		if ( !netbuf ) {
+			SV_DropClient( client, "Outgoing message queue full" );
+			return;
+		}
 
 		// store the msg, we can't store it encoded, as the encoding depends on stuff we still have to finish sending
-		MSG_Copy( &netbuf->msg, netbuf->msgBuffer, sizeof( netbuf->msgBuffer ), msg );
+		MSG_Copy( &netbuf->msg, netbuf->msgBuffer, msg->cursize, msg );
 
 		// copy the command, since the command number used for encryption is
 		// already compressed in the buffer, and receiving a new command would
@@ -226,8 +256,9 @@ void SV_Netchan_Transmit( client_t *client, msg_t *msg ) {   //int length, const
 		}
 		client->netchan_end_queue = netbuf;
 
-		// emit the next fragment of the current message for now
-		Netchan_TransmitNextFragment( &client->netchan );
+		// emit the next fragment of the current message for now; if it was
+		// the last one, this starts on the queue
+		SV_Netchan_TransmitNextFragment( client );
 	} else {
 		if ( !SV_GameIsSinglePlayer() ) {
 			SV_Netchan_Encode( client, msg, client->lastClientCommandString );

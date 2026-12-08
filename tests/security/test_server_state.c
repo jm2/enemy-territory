@@ -7,7 +7,7 @@
  *   made it active while it was still downloading (gamestateOwed);
  *   and map_restart's loop, a packet on the current serverId, and a usercmd
  *   after "vdr" keep to that (SV_MapRestart_f, SV_ExecuteClientMessage, SV_UserMove);
- * - the engine's copy of a name keeps no control characters.
+ * - the engine's copy of a name keeps no control characters;
  * Run under ASan and UBSan. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -316,7 +316,7 @@ static qboolean IsCs( const char *cmd, int index ) {
 }
 
 /* A client packet as CL_WritePacket builds it: header, then one usercmd. */
-static void Packet( client_t *cl, int serverId, qboolean move ) {
+static void AckPacket( client_t *cl, int serverId, int reliableAcknowledge, qboolean move ) {
 	static byte data[MAX_MSGLEN];
 	msg_t msg;
 	usercmd_t from, to;
@@ -324,7 +324,7 @@ static void Packet( client_t *cl, int serverId, qboolean move ) {
 	MSG_Bitstream( &msg );
 	MSG_WriteLong( &msg, serverId );
 	MSG_WriteLong( &msg, cl->netchan.outgoingSequence - 1 );
-	MSG_WriteLong( &msg, cl->reliableSequence );
+	MSG_WriteLong( &msg, reliableAcknowledge );
 	if ( move ) {
 		memset( &from, 0, sizeof( from ) );
 		memset( &to, 0, sizeof( to ) );
@@ -336,6 +336,10 @@ static void Packet( client_t *cl, int serverId, qboolean move ) {
 	MSG_WriteByte( &msg, clc_EOF );
 	MSG_BeginReading( &msg );
 	SV_ExecuteClientMessage( cl, &msg );
+}
+
+static void Packet( client_t *cl, int serverId, qboolean move ) {
+	AckPacket( cl, serverId, cl->reliableSequence, move );
 }
 
 static void MapRestart( void ) {
