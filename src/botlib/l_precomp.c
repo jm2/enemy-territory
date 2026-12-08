@@ -2885,6 +2885,13 @@ static unsigned long PC_EvalMagnitude( signed long int value ) {
 	return magnitude;
 } //end of the function PC_EvalMagnitude
 
+//the text of a float result: its magnitude, to a float's precision as id printed
+//it, unless it is past a float's range
+static double PC_EvalFloatMagnitude( double value ) {
+	value = fabs( value );
+	return value <= FLT_MAX ? (float) value : value;
+} //end of the function PC_EvalFloatMagnitude
+
 //the integer value of a float result, as the old cast gave it for every value
 //it could convert: a non-negative value up to ULONG_MAX converts directly, a
 //negative one through a long; only values past those ranges saturate
@@ -2940,7 +2947,7 @@ int PC_Directive_evalfloat( source_t *source ) {
 	token.whitespace_p = source->scriptstack->script_p;
 	token.endwhitespace_p = source->scriptstack->script_p;
 	token.linescrossed = 0;
-	sprintf( token.string, "%1.2f", Q_fabs( value ) );
+	sprintf( token.string, "%1.2f", PC_EvalFloatMagnitude( value ) );
 	token.type = TT_NUMBER;
 	token.subtype = TT_FLOAT | TT_LONG | TT_DECIMAL;
 	PC_UnreadSourceToken( source, &token );
@@ -3050,7 +3057,7 @@ int PC_DollarDirective_evalfloat( source_t *source ) {
 	token.whitespace_p = source->scriptstack->script_p;
 	token.endwhitespace_p = source->scriptstack->script_p;
 	token.linescrossed = 0;
-	sprintf( token.string, "%1.2f", Q_fabs( value ) );
+	sprintf( token.string, "%1.2f", PC_EvalFloatMagnitude( value ) );
 	token.type = TT_NUMBER;
 	token.subtype = TT_FLOAT | TT_LONG | TT_DECIMAL;
 #ifdef NUMBERVALUE
