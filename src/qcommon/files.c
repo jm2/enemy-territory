@@ -199,8 +199,8 @@ Read / write config to floppy option.
 
 Different version coexistance?
 
-When building a pak file, make sure a wolfconfig.cfg isn't present in it,
-or configs will never get loaded from disk!
+The files the game starts with, such as etconfig.cfg and autoexec.cfg, load only
+from disk and from the game's own pak files (FS_IsLocalConfig).
 
   todo:
 
@@ -883,6 +883,11 @@ void FS_Rename( const char *from, const char *to ) {
 	// don't let sound stutter
 	//S_ClearSoundBuffer();
 
+	if ( !FS_CheckQPath( from ) || !FS_CheckQPath( to ) ) {
+		Com_Printf( "WARNING: refusing to rename \"%s\" to \"%s\"\n", from, to );
+		return;
+	}
+
 	if ( !FS_CheckWriteIsNotKey( from, "FS_Rename" ) || !FS_CheckWriteIsNotKey( to, "FS_Rename" ) ) {
 		return;
 	}
@@ -1144,18 +1149,18 @@ so these are read only from folders and the game's own pk3s (CVE-2017-6903).
 ===========
 */
 static qboolean FS_IsLocalConfig( const char *filename ) {
-	static const char *const names[] = { "default.cfg", "language.cfg", CONFIG_NAME, "autoexec.cfg", "gameinfo.dat" };
+	static const char *const names[] = {
+		"default.cfg", "language.cfg", CONFIG_NAME, "autoexec.cfg", "gameinfo.dat", "servercache.dat",
+		"image.cache", "model.cache", "shader.cache"
+	};
 	int i;
 
-	if ( filename[0] == '/' || filename[0] == '\\' ) {
-		filename++;
-	}
 	for ( i = 0 ; i < (int)( sizeof( names ) / sizeof( names[0] ) ) ; i++ ) {
 		if ( !FS_FilenameCompare( filename, names[i] ) ) {
 			return qtrue;
 		}
 	}
-	return !Q_stricmpn( filename, "profiles/", 9 ) || !Q_stricmpn( filename, "profiles\\", 9 );
+	return !Q_stricmpn( filename, "preset_", 7 ) || !Q_stricmpn( filename, "profiles/", 9 ) || !Q_stricmpn( filename, "profiles\\", 9 );
 }
 
 /*

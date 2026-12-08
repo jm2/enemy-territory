@@ -291,7 +291,7 @@ static void KeyWrite( void ) {
 static void PakWrite( void ) {
 	static const char *paks[] = { "x.pk3", "legacy_v2.86.2.PK3", "sub/pak0.pk3" };
 	static searchpath_t none;
-	char p[MAX_OSPATH * 2];
+	char p[MAX_OSPATH * 2], cut[MAX_OSPATH * 2];
 	fileHandle_t f;
 	FILE *o;
 	int i;
@@ -308,11 +308,21 @@ static void PakWrite( void ) {
 	memset( p, '/', i );
 	strcpy( p + i - 5, "y.pk3x" );
 	Check( !FS_FOpenFileWrite( p ) && !FS_FOpenFileAppend( p ) && !Exists( "y.pk3" ), "write to a cut path", p );
-	for ( i = 0; i < 2; i++ ) {
-		snprintf( p, sizeof( p ), "%s/etmain/%s", home, i ? "own.pk3" : "pk3.txt" );
+	strcpy( cut, p );
+	for ( i = 0; i < 3; i++ ) {
+		snprintf( p, sizeof( p ), "%s/etmain/%s", home, i == 2 ? "y.pk3" : i ? "own.pk3" : "pk3.txt" );
 		o = fopen( p, "wb" );
 		fclose( o );
 	}
+	FS_Rename( cut, "gone.txt" );
+	Check( Exists( "y.pk3" ) && !Exists( "gone.txt" ), "rename of a cut path", "y.pk3" );
+	snprintf( p, sizeof( p ), "%s/etmain/y.pk3", home );
+	remove( p );
+	FS_Rename( "pk3.txt", cut );
+	Check( Exists( "pk3.txt" ) && !Exists( "y.pk3" ), "rename to a cut path", "y.pk3" );
+	FS_Rename( "pk3.txt", "../up.txt" );
+	FS_Rename( "pk3.txt", "new.pk3/" );
+	Check( Exists( "pk3.txt" ) && !Exists( "../up.txt" ), "rename to a bad path", "../up.txt" );
 	FS_Rename( "own.pk3", "gone.txt" );
 	FS_Rename( "pk3.txt", "new.pk3" );
 	Check( Exists( "own.pk3" ) && !Exists( "gone.txt" ) && Exists( "pk3.txt" ) && !Exists( "new.pk3" ), "rename of a pk3", "own.pk3" );
@@ -336,6 +346,7 @@ static void Configs( void ) {
 	enum { OWN = 111, OTHER = 222, FOLDER = 1 };
 	static const char *local[] = {
 		"default.cfg", "language.cfg", "etconfig.cfg", "autoexec.cfg", "gameinfo.dat", "AutoExec.CFG", "/autoexec.cfg",
+		"servercache.dat", "image.cache", "model.cache", "shader.cache", "preset_normal.cfg", "Preset_fastest_ui.cfg",
 		"profiles/defaultprofile.dat", "profiles/x/etconfig.cfg", "Profiles/x/profile.pid", "profiles\\x\\etconfig.cfg",
 	};
 	static const char *any[] = { "weapons/default.cfg", "models/weapons2/mp40/weapon.cfg", "autoexec_oasis.cfg", "default_left.cfg", "profiles.txt", "scripts/a.shader" };

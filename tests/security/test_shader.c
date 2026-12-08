@@ -193,12 +193,18 @@ static int ReadFile( const char *path, void **buf ) {
 	if ( corpus ) {
 		FILE *f = fopen( name, "rb" );
 		if ( !f ) {
-			*buf = NULL;
+			if ( buf ) {
+				*buf = NULL;
+			}
 			return -1;
 		}
 		fseek( f, 0, SEEK_END );
 		length = ftell( f );
 		fseek( f, 0, SEEK_SET );
+		if ( !buf ) {
+			fclose( f );
+			return length;
+		}
 		b = malloc( length + 1 );
 		if ( fread( b, 1, length, f ) != (size_t)length ) {
 			exit( 3 );
@@ -211,6 +217,14 @@ static int ReadFile( const char *path, void **buf ) {
 	for ( i = 0; i < numMemFiles; i++ ) {
 		if ( !strcmp( memFiles[i].name, name ) ) {
 			length = memFiles[i].length ? memFiles[i].length : (int)strlen( memFiles[i].text );
+			if ( !buf ) {
+				return length;
+			}
+			if ( length > 8 << 20 || !memFiles[i].text[0] ) {   /* no room on the hunk; a short read */
+				Check( length <= 8 << 20, "a file with no room is not read" );
+				*buf = NULL;
+				return -1;
+			}
 			b = malloc( length + 1 );
 			memcpy( b, memFiles[i].text, length );
 			b[length] = 0;
@@ -218,7 +232,9 @@ static int ReadFile( const char *path, void **buf ) {
 			return length;
 		}
 	}
-	*buf = NULL;
+	if ( buf ) {
+		*buf = NULL;
+	}
 	return -1;
 }
 static void FreeFile( void *buf ) { free( buf ); }
@@ -582,6 +598,27 @@ static void Unchanged( void ) {
 	Check( Parse( "clampTime", "" ) && shader.clampTime == 0, "missing clampTime" );
 	Check( Parse( "q3map_sun 0.281 0.288 0.370 10 35 45", "" ), "retail sun parses" );
 	printf( "unchanged: retail values, missing values and float-only overflow as before\n" );
+}
+
+/* A file that can't be read, or is too big, is left out: an error here ends every start. */
+static void Unreadable( void ) {
+	static char big[5 << 20];
+	const memFile_t files[] = {
+		{ "a.shader", "test/a\n{\n\tcull none\n}\n" },
+		{ "bad.shader", "", 50 },
+		{ "big.shader", "x", 300 << 20 },
+		{ "fits.shader", big },
+		{ "full.shader", big },
+		{ "missing.shader", "x", 0x7fffffff },
+		{ "z.shader", "test/z\n{\n\tcull none\n}\n" },
+	};
+
+	memset( big, '\n', sizeof( big ) - 1 );
+	Load( files, 7, 1 );
+	Check( s_numShaderFiles == 3, "the files that load are kept" );
+	Check( FindShaderInShaderText( "test/a" ) && FindShaderInShaderText( "test/z" ), "shaders around a bad file" );
+	Load( files + 1, 2, 1 );
+	Check( s_numShaderFiles == 0 && !FindShaderInShaderText( "test/a" ), "no file loads" );
 }
 
 /*
@@ -1005,6 +1042,9 @@ int main( int argc, char **argv ) {
 	}
 	if ( Want( "unchanged" ) ) {
 		Unchanged();
+	}
+	if ( Want( "unreadable" ) ) {
+		Unreadable();
 	}
 	if ( Want( "fallback" ) ) {
 		Fallback();
