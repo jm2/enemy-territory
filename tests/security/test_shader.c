@@ -618,7 +618,7 @@ static void Unreadable( void ) {
 	Check( s_numShaderFiles == 3, "the files that load are kept" );
 	Check( FindShaderInShaderText( "test/a" ) && FindShaderInShaderText( "test/z" ), "shaders around a bad file" );
 	{
-		/* listed first, so indexed after the game's own */
+		/* listed first, so indexed last */
 		memFile_t many[] = { { "many.shader", big }, files[0] };
 		int i;
 

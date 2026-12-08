@@ -4011,7 +4011,7 @@ static void BuildShaderChecksumLookup( void ) {
 				shaderStringPointer_t *newStrPtr;
 
 				if ( numShaderStringPointers >= MAX_SHADER_STRING_POINTERS ) {
-					// not an error, which would end every start: the game's own come first
+					// not an error: a downloaded pk3 can have this many, and would end every start
 					ri.Printf( PRINT_WARNING, "WARNING: too many shaders, the rest are left out\n" );
 					return;
 				}
