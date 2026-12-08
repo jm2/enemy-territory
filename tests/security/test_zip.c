@@ -124,7 +124,7 @@ static void BigDirectories( void ) {
 	if ( FS_LoadZipFile( path, "big.pk3", qfalse ) || fs_packIndexBytes ) { fprintf( stderr, "FAIL: 1.5 MB directory\n" ); exit( 1 ); }
 	PutDirectory( 65535, 100 );
 	pack = FS_LoadZipFile( path, "pak0.pk3", qtrue );
-	if ( !pack || pack->numfiles != 65535 || fs_packIndexBytes ) { fprintf( stderr, "FAIL: required pak\n" ); exit( 1 ); }
+	if ( !pack || !pack->required || pack->numfiles != 65535 || fs_packIndexBytes ) { fprintf( stderr, "FAIL: required pak\n" ); exit( 1 ); }
 	FreePack( pack );
 
 	PutDirectory( 8000, 20 );
@@ -132,7 +132,7 @@ static void BigDirectories( void ) {
 	if ( n < 8 || n == 64 || fs_packIndexBytes > 4 << 20 || fs_packIndexBytes < 3 << 20 ) { fprintf( stderr, "FAIL: %d directories\n", n ); exit( 1 ); }
 	Put( zip_seed, zip_seed_len );
 	pack = FS_LoadZipFile( path, "small.pk3", qfalse );
-	if ( !pack ) { fprintf( stderr, "FAIL: a small pk3 fits after a big one did not\n" ); exit( 1 ); }
+	if ( !pack || pack->required ) { fprintf( stderr, "FAIL: a small pk3 fits after a big one did not\n" ); exit( 1 ); }
 	FreePack( pack );
 	while ( n-- ) FreePack( packs[n] );
 	fs_packIndexBytes = 0;

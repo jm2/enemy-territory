@@ -95,10 +95,13 @@ open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[c:d]+'static fileHandleD
 out=[fn('static fileHandle_t FS_HandleForFile( void ) {'),
      fn('static qboolean FS_IsKeyFileName( const char *filename ) {',True),
      fn('static qboolean FS_CheckWriteIsNotKey( const char *filename, const char *function ) {',True),
+     fn('static qboolean FS_CheckWriteIsNotPak( const char *ospath, const char *function ) {',True),
      fn('void FS_Rename( const char *from, const char *to ) {'),
      fn('fileHandle_t FS_FOpenFileWrite( const char *filename ) {'),
      fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {'),
      fn('qboolean FS_FilenameCompare('), fn('qboolean FS_idPak( char *pak, char *base ) {'), fn('qboolean FS_RequiredPak('),
+     fn('static long FS_HashFileName('), fn('static qboolean FS_HasExtension('), fn('static qboolean FS_IsLocalConfig(',True),
+     fn('int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {'),
      fn('int FS_PathCmp('), fn('static int QDECL paksort('), '#define MAX_PAKFILES 1024\n'+fn('static void FS_AddGameDirectory('), fn('qboolean FS_ComparePaks(')]
 e=s.index('#define MAX_FOUND_FILES'); out.append(s[e:s.index('\n}\n',s.index('char **FS_ListFilteredFiles('))+3])
 # FS_FOpenFileRead's two guards, as the real code has them: the read refusal and the existence probe

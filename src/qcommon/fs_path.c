@@ -15,13 +15,18 @@
 FS_CheckQPath
 
 Returns qfalse for a qpath that could leave its game directory once its
-separators are replaced.
+separators are replaced, or that names a directory and so hides what a file is
+called ("x.pk3/").
 ====================
 */
 qboolean FS_CheckQPath( const char *qpath ) {
 	const char *s;
 
 	if ( strchr( qpath, ':' ) || strstr( qpath, ".." ) ) {
+		return qfalse;
+	}
+	s = qpath + strlen( qpath );
+	if ( s > qpath && ( s[-1] == '/' || s[-1] == '\\' ) ) {
 		return qfalse;
 	}
 	if ( ET_PATH_SEP == ':' ) {

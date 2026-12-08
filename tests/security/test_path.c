@@ -33,6 +33,9 @@ int main( void ) {
 	NO( FS_CheckQPath, "..\\etkey" );
 	NO( FS_CheckQPath, ":etkey" );
 	NO( FS_CheckQPath, "a::b" );
+	NO( FS_CheckQPath, "etkey/" );
+	NO( FS_CheckQPath, "legacy_v2.86.2.pk3\\" );
+	YES( FS_CheckQPath, "" );
 	NO( FS_CheckQPath, "C:\\windows" );
 	NO( FS_CheckPakName, "" );
 	NO( FS_CheckPakName, "/pak0" );

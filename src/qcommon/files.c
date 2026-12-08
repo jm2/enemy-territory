@@ -199,8 +199,8 @@ Read / write config to floppy option.
 
 Different version coexistance?
 
-When building a pak file, make sure a wolfconfig.cfg isn't present in it,
-or configs will never get loaded from disk!
+The files the game starts with, such as etconfig.cfg and autoexec.cfg, load only
+from disk and from the game's own pak files (FS_IsLocalConfig).
 
   todo:
 
@@ -230,6 +230,7 @@ typedef struct {
 	int pure_checksum;                          // checksum for pure
 	int numfiles;                               // number of files in pk3
 	int referenced;                             // referenced file flags
+	qboolean required;                          // one of the game's own
 	int hashSize;                               // hash table size (power of 2)
 	fileInPack_t*   *hashTable;                 // hash table
 	fileInPack_t*   buildBuffer;                // buffer with the filenames etc.
@@ -849,6 +850,24 @@ static qboolean FS_CheckWriteIsNotKey( const char *filename, const char *functio
 }
 
 /*
+===================
+FS_CheckWriteIsNotPak
+
+Only a download writes a pk3, and that goes through FS_SV_*. This is asked of
+the path that is opened, as FS_BuildOSPath cuts long ones (CVE-2017-6903).
+===================
+*/
+static qboolean FS_CheckWriteIsNotPak( const char *ospath, const char *function ) {
+	int len = strlen( ospath );
+
+	if ( len >= 4 && !Q_stricmp( ospath + len - 4, ".pk3" ) ) {
+		Com_Printf( "WARNING: %s: Not allowed to manipulate %s, a pk3\n", function, ospath );
+		return qfalse;
+	}
+	return qtrue;
+}
+
+/*
 ===========
 FS_Rename
 
@@ -864,12 +883,21 @@ void FS_Rename( const char *from, const char *to ) {
 	// don't let sound stutter
 	//S_ClearSoundBuffer();
 
+	if ( !FS_CheckQPath( from ) || !FS_CheckQPath( to ) ) {
+		Com_Printf( "WARNING: refusing to rename \"%s\" to \"%s\"\n", from, to );
+		return;
+	}
+
 	if ( !FS_CheckWriteIsNotKey( from, "FS_Rename" ) || !FS_CheckWriteIsNotKey( to, "FS_Rename" ) ) {
 		return;
 	}
 
 	from_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, from );
 	to_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, to );
+
+	if ( !FS_CheckWriteIsNotPak( from_ospath, "FS_Rename" ) || !FS_CheckWriteIsNotPak( to_ospath, "FS_Rename" ) ) {
+		return;
+	}
 
 	if ( fs_debug->integer ) {
 		Com_Printf( "FS_Rename: %s --> %s\n", from_ospath, to_ospath );
@@ -944,6 +972,10 @@ fileHandle_t FS_FOpenFileWrite( const char *filename ) {
 
 	ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, filename );
 
+	if ( !FS_CheckWriteIsNotPak( ospath, "FS_FOpenFileWrite" ) ) {
+		return 0;
+	}
+
 	if ( fs_debug->integer ) {
 		Com_Printf( "FS_FOpenFileWrite: %s\n", ospath );
 	}
@@ -998,6 +1030,10 @@ fileHandle_t FS_FOpenFileAppend( const char *filename ) {
 	//S_ClearSoundBuffer();
 
 	ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, filename );
+
+	if ( !FS_CheckWriteIsNotPak( ospath, "FS_FOpenFileAppend" ) ) {
+		return 0;
+	}
 
 	if ( fs_debug->integer ) {
 		Com_Printf( "FS_FOpenFileAppend: %s\n", ospath );
@@ -1105,6 +1141,30 @@ static qboolean FS_HasExtension( const char *filename, const char *extension ) {
 
 /*
 ===========
+FS_IsLocalConfig
+
+qtrue for the files that the game reads by itself at every start. A pk3 that
+was once downloaded is searched from then on, before the folder that it is in,
+so these are read only from folders and the game's own pk3s (CVE-2017-6903).
+===========
+*/
+static qboolean FS_IsLocalConfig( const char *filename ) {
+	static const char *const names[] = {
+		"default.cfg", "language.cfg", CONFIG_NAME, "autoexec.cfg", "gameinfo.dat", "servercache.dat",
+		"image.cache", "model.cache", "shader.cache"
+	};
+	int i;
+
+	for ( i = 0 ; i < (int)( sizeof( names ) / sizeof( names[0] ) ) ; i++ ) {
+		if ( !FS_FilenameCompare( filename, names[i] ) ) {
+			return qtrue;
+		}
+	}
+	return !Q_stricmpn( filename, "preset_", 7 ) || !Q_stricmpn( filename, "profiles/", 9 ) || !Q_stricmpn( filename, "profiles\\", 9 );
+}
+
+/*
+===========
 FS_FOpenFileRead
 
 Finds the file in the search path.
@@ -1128,6 +1188,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	unz_s           *zfi;
 	FILE            *temp;
 	char demoExt[16];
+	qboolean localConfig;
 
 	hash = 0;
 
@@ -1143,6 +1204,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 		if ( com_fullyInitialized && FS_IsKeyFileName( filename ) ) {
 			return qfalse;
 		}
+		localConfig = FS_IsLocalConfig( filename );
 		for ( search = fs_searchpaths ; search ; search = search->next ) {
 			//
 			if ( search->pack ) {
@@ -1151,6 +1213,10 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 			// is the element a pak file?
 			if ( search->pack && search->pack->hashTable[hash] ) {
 				if ( fs_filter_flag & FS_EXCLUDE_PK3 ) {
+					continue;
+				}
+
+				if ( localConfig && !search->pack->required ) {
 					continue;
 				}
 
@@ -1217,6 +1283,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	*file = FS_HandleForFile();
 	fsh[*file].handleFiles.unique = uniqueFILE;
 
+	localConfig = FS_IsLocalConfig( filename );
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		//
 		if ( search->pack ) {
@@ -1230,6 +1297,10 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 
 			// disregard if it doesn't match one of the allowed pure pak files
 			if ( !FS_PakIsPure( search->pack ) ) {
+				continue;
+			}
+
+			if ( localConfig && !search->pack->required ) {
 				continue;
 			}
 
@@ -2283,6 +2354,7 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean req
 		pack->pakBasename[strlen( pack->pakBasename ) - 4] = 0;
 	}
 
+	pack->required = required;
 	pack->handle = uf;
 	pack->numfiles = gi.number_entry;
 	if (gi.number_entry && unzGoToFirstFile(uf) != UNZ_OK)

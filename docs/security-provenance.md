@@ -53,6 +53,7 @@ it, and what has not been done. A cross-build proves only that code compiles.
 | `FindMatches`: the cut of `shortestMatch[1024]` ran the length of the candidate, and a server's systeminfo can create cvar names up to 8191 bytes | ioquake3; Q3A `7ef6c86b`, whose test is adapted. No other completion helper has the pattern | `test_text.c` `complete` extracts the statics and `FindMatches` from `common.c`; fails on master (`index 1024 out of bounds`) |
 | `FS_ListFilteredFiles`: read `path[-1]` for an empty path | ETL `13f30fcb` | `tests/security/test_fs_text.c` `list` extracts it from `files.c`; fails on master with a heap read before the path |
 | Key files by name: the read guard's `strstr( "etkey" )` was case-sensitive and HFS is not, and the existence probe and write, append and rename paths had no guard. `rtcwkey`, the CD key file, had none at all | Adapted from Q3A `09cf4690` (`q3key`, a substring match); the whole-last-component match and `rtcwkey` are local. Defence in depth here: `legacy` is native code, not a VM, so it could open the file without the engine | `test_fs_text.c` `keyread` and `keywrite`: `ETKEY`, `EtKey`, path prefixes and `rtcwkey` refused by the real read guard, probe, `FS_FOpenFileWrite`, `FS_FOpenFileAppend` and `FS_Rename`, ordinary names still pass. Fails on master. The engine still writes both through `FS_SV_*` and reads `etkey` at start-up |
+| A downloaded pk3 is searched at every start, before the folder it is in, so an `autoexec.cfg`, `etconfig.cfg`, `default.cfg`, `language.cfg`, `preset_*.cfg`, `gameinfo.dat`, `servercache.dat`, `.cache` list or anything under `profiles/` in it replaced the player's own or the game's, the configs with the console's rights; a `default.cfg` of no bytes, or a `.shader` file that could not be read, ended every start. These are now read only from folders and from the game's own pk3s, and a shader file that can't be read, or is past 8 MB of them, is left out, as are shaders past the index's limit. Modules and console commands could also write, append to, rename or replace a `.pk3`, the game's own included; now they can't, only a download can | CVE-2017-6903: Q3A `77dfc7e1` and `447311a5`, from ioquake3 `376267d5`. The names past `autoexec.cfg` and `etconfig.cfg`, and the exception for the game's own pk3s, are local: ET starts from profiles, and `default.cfg` comes from a pk3. ETL refuses the same writes | `test_fs_text.c` `configs` (the real `FS_FOpenFileRead`) and `pakwrite`; `test_zip.c`; `test_path.c`; `test_shader.c` `unreadable` |
 | The same cursor fault in `SkipRestOfLine` (shader lines such as `qer_editorimage` at the end of a dynamic shader) and the splines' own `Com_ParseExt` (a `cameras/*.camera` file a server's `startCam` names) | ioquake3 for `SkipRestOfLine`; local for splines | `test_text.c` `unterminated`, real `q_shared.c`. The splines copy has code review only |
 | The GUID was hashed from `etkey` through `FS_ReadFile`, which searches pk3s before the folder, so a downloaded pk3 holding an `etkey` entry chose `cl_guid`; only the size check read the real file | Local, found by the review | Code review: `Com_MD5FileETCompat` now reads `etmain/etkey` through `FS_SV_FOpenFileRead`, as the size check does. Same bytes hashed, so the GUID is unchanged |
 | `CL_ParseDownload` www redirect: the server's URL became `downloadName`, so UDP blocks sent after the redirect were renamed to any path under, or with `..` above, `fs_homepath` | Local; ETL has the same flow | `test_clparse redirect`: master renames the blocks to the URL (`../../../.bashrc`); now the names stay, blocks are ignored until the new gamestate, and the UDP fallback still completes. The EOF rename re-checks `FS_CheckDownloadName` (`eof_rename_checked`); `CL_WWWDownload` makes the same check and has code review only. The fallback after `wwwdl fail` is from reading the ETL and 2.60b servers: no real server has run the redirect, since the `DL=1` compat run sets `cl_wwwDownload 0` |
@@ -141,6 +142,8 @@ it, and what has not been done. A cross-build proves only that code compiles.
   once (simulated only).
 - A server whose pk3s take up the 4 MB of index keeps other servers' from loading, until the
   player deletes them.
+- A downloaded pk3 can still spoil the game at every start, until the player deletes it: it can
+  replace any menu, image or sound, and one too big for the hunk is an error.
 - `cm_optimizePatchPlanes` is not followed (E5). When it is, read it from `systemInfo`, as
   ETL does, rather than from the cvar.
 
@@ -186,7 +189,7 @@ that reply too.
 ## Quake III engine commits since the copy point
 
 Quake III's non-Mac commits after `72dfd69f`, the point `src/mac9` was first copied from, checked
-against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `bc1d12c8` (2026-12-07). The Mac layer itself is synced separately (to `bc1d12c8`).
+against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `d7a39831` (2026-12-07). The Mac layer itself is synced separately (to `bc1d12c8`).
 
 | Q3A | Here |
 | --- | --- |
@@ -229,3 +232,4 @@ against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd6
 | `9f697329` (#576) bot routing start times on the stack | Does not apply: no AAS file is read |
 | `0c59a5b0` (#577) `Cvar_Set_f`'s word joining | Already here (ET #51, which found it). Q3A's also keeps a value the old miscount dropped within about two bytes of the limit; ET leaves what fit before as it was |
 | `bb38df03`, `409a6d8a` (#581) the GCC flag that keeps loop bounds | Already here: Q3A took it from ET #54 |
+| `6c425a3b` (#584) entities a `map_restart` leaves linked | Does not apply: Q3A's own bound on the lookup (`4f8aeafa`) made it a drop. ET's `SV_GentityNum` has none, and `SV_AreaEntities_r` skips an entity that is not linked, as the new game's are not (by reading) |

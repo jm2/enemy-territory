@@ -34,6 +34,7 @@ static char *s_shaderText;
 // each .shader file is its own string in s_shaderText, in the order the
 // engine has always scanned them, so a file cannot run into the next
 #define MAX_SHADER_FILES    4096
+#define MAX_SHADER_TEXT     ( 8 * 1024 * 1024 )     // the game and the mod have 0.6 MB
 static char *s_shaderFiles[MAX_SHADER_FILES];
 static int s_numShaderFiles;
 
@@ -4010,7 +4011,9 @@ static void BuildShaderChecksumLookup( void ) {
 				shaderStringPointer_t *newStrPtr;
 
 				if ( numShaderStringPointers >= MAX_SHADER_STRING_POINTERS ) {
-					ri.Error( ERR_DROP, "MAX_SHADER_STRING_POINTERS exceeded, too many shaders" );
+					// not an error: a downloaded pk3 can have this many, and would end every start
+					ri.Printf( PRINT_WARNING, "WARNING: too many shaders, the rest are left out\n" );
+					return;
 				}
 
 				newStrPtr = &shaderStringPointerList[numShaderStringPointers++]; //ri.Hunk_Alloc( sizeof( shaderStringPointer_t ), h_low );
@@ -4038,10 +4041,9 @@ a single large text block that can be scanned for shader names
 static void ScanAndLoadShaderFiles( void ) {
 	char **shaderFiles;
 	char*   buffers     [MAX_SHADER_FILES];
-	int buffersize  [MAX_SHADER_FILES];
 	char *p;
-	int numShaders;
-	int i;
+	int numShaders, numLoaded;
+	int i, size;
 
 	long sum = 0;
 
@@ -4063,18 +4065,29 @@ static void ScanAndLoadShaderFiles( void ) {
 	}
 
 	// load and parse shader files
+	// a pk3 that was once downloaded is here at every start, so a file that can't
+	// be used is left out: an error would be the end of every start
+	numLoaded = 0;
 	for ( i = 0; i < numShaders; i++ )
 	{
 		char filename[MAX_QPATH];
 
 		Com_sprintf( filename, sizeof( filename ), "scripts/%s", shaderFiles[i] );
 		ri.Printf( PRINT_DEVELOPER, "...loading '%s'\n", filename ); // JPW NERVE was PRINT_ALL
-		buffersize[i] = ri.FS_ReadFile( filename, (void **)&buffers[i] );
-		sum += buffersize[i];
-		if ( !buffers[i] ) {
-			ri.Error( ERR_DROP, "Couldn't load %s", filename );
+		size = ri.FS_ReadFile( filename, NULL );
+		if ( size <= MAX_SHADER_TEXT - sum ) {
+			size = ri.FS_ReadFile( filename, (void **)&buffers[numLoaded] );
+		} else {
+			size = -1;
 		}
+		if ( size < 0 ) {
+			ri.Printf( PRINT_WARNING, "WARNING: couldn't load %s\n", filename );
+			continue;
+		}
+		sum += size;
+		numLoaded++;
 	}
+	numShaders = numLoaded;
 
 	// build single large buffer
 	s_shaderText = ri.Hunk_Alloc( sum + numShaders * 2, h_low );
