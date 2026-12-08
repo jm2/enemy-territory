@@ -107,8 +107,12 @@ static void PostEvent( short what, long message ) {
 	ev->message = message;
 }
 
+static int				resumeAfter;	/* polls until a resume event is posted */
 static Boolean NextEvent( EventRecord *event ) {
 	macTicks++;
+	if ( resumeAfter && !--resumeAfter ) {
+		PostEvent( osEvt, ( (long)suspendResumeMessage << 24 ) | resumeFlag );
+	}
 	if ( scriptedTail < scriptedHead ) {
 		*event = scripted[scriptedTail++ % MAX_SCRIPTED];
 		event->when = macTicks;
@@ -655,12 +659,19 @@ static int ConsoleEcho( const char *fmt, ... ) {
 typedef struct { int id; } ProcessSerialNumber;
 enum { gameProcess = 1, finderProcess = 2 };
 static int		frontProcess = gameProcess;
-static int		frontRefused, frontCalls;
+static int		frontRefused, frontCalls, frontErrors;
 static void Check( int ok, const char *message );
 static void Resume( void );
 void Sys_ComeToFront( void );
 static int GetCurrentProcess( ProcessSerialNumber *psn ) { psn->id = gameProcess; return noErr; }
-static int GetFrontProcess( ProcessSerialNumber *psn ) { psn->id = frontProcess; return noErr; }
+static int GetFrontProcess( ProcessSerialNumber *psn ) {
+	if ( frontErrors ) {
+		frontErrors--;
+		return -600;	/* procNotFound */
+	}
+	psn->id = frontProcess;
+	return noErr;
+}
 static int SameProcess( const ProcessSerialNumber *a, const ProcessSerialNumber *b, Boolean *same ) {
 	*same = a->id == b->id;
 	return noErr;
@@ -786,6 +797,22 @@ static void ComeToFront( void ) {
 	Check( !inputSystemSuspended && suspendCalls == 1 && resumeCalls == 1, "and has had its resume event" );
 	Check( cursorLevel == -1, "and hidden the cursor again" );
 	Check( !strstr( printed, "WARNING" ), "without a warning" );
+
+	/* the game is in front again, but the events that say so are still to come */
+	Suspend();
+	resumeAfter = 4;
+	Sys_ComeToFront();
+	Check( suspendCalls == 2 && resumeCalls == 2 && !inputSystemSuspended,
+		"a suspend that is waiting is handled, and its resume waited for" );
+
+	/* nothing is in front for a moment */
+	frontCalls = 0;
+	frontProcess = finderProcess;
+	frontErrors = 3;
+	Suspend();
+	Sys_ComeToFront();
+	Check( frontProcess == gameProcess && frontCalls > 0 && !inputSystemSuspended,
+		"no front process is not taken for the game" );
 }
 
 static void ComeToFrontRefused( void ) {

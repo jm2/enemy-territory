@@ -592,9 +592,9 @@ void Sys_ComeToFront( void ) {
 		// first, so a suspend that is already waiting counts
 		Sys_WaitEvent( 1, NULL );
 
-		same = false;
+		// there may be no front process for a moment, between two
 		if ( GetFrontProcess( &front ) != noErr || SameProcess( &self, &front, &same ) != noErr ) {
-			return;
+			same = false;
 		}
 		if ( same && !inputSystemSuspended ) {
 			return;
