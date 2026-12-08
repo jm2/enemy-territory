@@ -599,6 +599,7 @@ On the old tree each malformed one but the refused stage hid what followed.
 #define BEFORE "before/x\n{\n\t{\n\t\tmap x.tga\n\t}\n}\n"
 #define AFTER( name ) name "\n{\n\t{\n\t\tmap x.tga\n\t}\n}\n"
 static void Recovery( int cacheShaders ) {
+	static const char *notLabels[] = { "v/argument", "nopicmip", "v/comment", "v/quoted\"", "nomipmaps" };
 	static const char nulFile[] = BEFORE "\0n/hidden\n{\n}\n";
 	static const struct {
 		const char *what, *malformed, *after, *refused;
@@ -609,6 +610,12 @@ static void Recovery( int cacheShaders ) {
 		{ "a body with no label", "{\n\t{\n\t\tmap orphan.tga\n\t}\n}\n", "after/no_label", NULL },
 		{ "an empty token", "\"\"\n", "after/empty", NULL },
 		{ "a refused stage", "m/refused\n{\n\t{\n\t\tmap x.tga\n\t\tbogus\n\t}\n}\n", "after/refused", "m/refused" },
+		{ "a shader missing its '}'", "m/open\n{\n\t{\n\t\tmap x.tga\n\t}\n", "after/open", "m/open" },
+		{ "a stage missing its '}'", "m/open_stage\n{\n\t{\n\t\tmap x.tga\n}\n", "after/open_stage", "m/open_stage" },
+		{ "both missing their '}'", "m/open_both\n{\n\t{\n\t\tmap x.tga\n", "after/open_both", "m/open_both" },
+		{ "an empty body missing its '}'", "m/open_empty\n{\n", "after/open_empty", "m/open_empty" },
+		{ "an open body, CRLF and a comment", "m/open_crlf\r\n{\r\n\tcull none\r\n// c/x\r\n \t\r\n \t", "after/open_crlf", "m/open_crlf" },
+		{ "two open bodies", "m/open_1\n{\n\tcull none\nm/open_2 {\n\tcull none\n", "after/open_2", "m/open_2" },
 	};
 	char file[1024], what[160];
 	memFile_t one, two[2];
@@ -660,6 +667,17 @@ static void Recovery( int cacheShaders ) {
 	total++;
 	Check( !R_FindShader( "before/x", LIGHTMAP_NONE, qtrue )->defaultShader, "text before a NUL is read" );
 	Check( !R_FindShader( "n/hidden", LIGHTMAP_NONE, qtrue )->explicitlyDefined, "text after a NUL is not read" );
+	/* not labels: an argument, a keyword and a comment before "{", a quoted path, and a path with no "{" */
+	one.text = "v/first\n{\n\tqer_editorimage v/argument\n\t{\n\t}\n\tnopicmip\n\t{\n\t}\n//v/comment\n\t{\n\t\tmap x.tga\n\t}\n}\n"
+			   "v/second\n{\n\"\nv/quoted\"\n{\n}\nv/alone\nnomipmaps\n{\n}\n}\n" AFTER( "v/last" );
+	Load( &one, 1, cacheShaders );
+	sh = R_FindShader( "v/first", LIGHTMAP_NONE, qtrue );
+	Check( sh->explicitlyDefined && !sh->defaultShader, "a valid body is whole" );
+	for ( i = 0; i < (int)( sizeof( notLabels ) / sizeof( notLabels[0] ) ); i++ ) {
+		snprintf( what, sizeof( what ), "%s is not a label (r_cacheShaders %d)", notLabels[i], cacheShaders );
+		Check( !FindShaderInShaderText( notLabels[i] ), what );
+	}
+	Check( !R_FindShader( "v/last", LIGHTMAP_NONE, qtrue )->defaultShader, "the shader after them found" );
 	printf( "recovery: %d of %d shaders after malformed ones found (r_cacheShaders %d)\n", found, total, cacheShaders );
 }
 
