@@ -76,8 +76,8 @@ Sys_ConsoleEvent
 A dedicated server has no game window, so, as in id's SIOUX version, what is
 typed goes to the console: echoed in the console window and kept until
 Sys_ConsoleInput hands back the line.  Delete (or left arrow) takes back a
-character.  Command keys still reach the menus.  The game takes the keys
-when it is not dedicated.
+character.  Command keys are not typed.  The game takes the keys when it is
+not dedicated; when it is, Sys_QueEvent drops any that get past here.
 ==================
 */
 qboolean Sys_ConsoleEvent( EventRecord *event ) {

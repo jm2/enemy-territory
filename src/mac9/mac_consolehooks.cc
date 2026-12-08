@@ -61,7 +61,13 @@ extern "C" void Sys_ConsoleDraw( GrafPtr window ) {
 // Each write is gated, not just the first: once viewlog 0 hides the console,
 // the window (which cannot be closed, like retail's SIOUX) stops receiving
 // stdout, as retail's Sys_Print stopped printing.
+//
+// Retro68's console sets its own port to draw, but scrolls in the current one:
+// without SetPort here, output past the bottom row scrolled whatever the game
+// had last drawn in, over the console's title bar.
 extern "C" ssize_t _consolewrite( int fd, const void *buf, size_t count ) {
+	GrafPtr	save;
+
 	if ( !Sys_ConsoleWanted( fd ) ) {
 		return count;	// hidden: the crash ring has Sys_LogPrintf's copy
 	}
@@ -71,12 +77,16 @@ extern "C" ssize_t _consolewrite( int fd, const void *buf, size_t count ) {
 	if ( Console::currentInstance == (Console *)-1 ) {
 		return 0;
 	}
+	GetPort( &save );
+	SetPort( consoleWindow );
 	Console::currentInstance->write( (const char *)buf, count );
+	SetPort( save );
 	return count;
 }
 
 extern "C" ssize_t _consoleread( int fd, void *buf, size_t count ) {
 	static std::string	consoleBuf;
+	GrafPtr				save;
 
 	if ( !Console::currentInstance ) {
 		Sys_OpenConsoleWindow();
@@ -85,7 +95,10 @@ extern "C" ssize_t _consoleread( int fd, void *buf, size_t count ) {
 		return 0;
 	}
 	if ( consoleBuf.size() == 0 ) {
+		GetPort( &save );
+		SetPort( consoleWindow );
 		consoleBuf = Console::currentInstance->ReadLine();
+		SetPort( save );
 	}
 	if ( count > consoleBuf.size() ) {
 		count = consoleBuf.size();

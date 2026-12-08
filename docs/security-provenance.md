@@ -189,7 +189,7 @@ that reply too.
 ## Quake III engine commits since the copy point
 
 Quake III's non-Mac commits after `72dfd69f`, the point `src/mac9` was first copied from, checked
-against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `d7a39831` (2026-12-07). The Mac layer itself is synced separately (to `bc1d12c8`).
+against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `12fa1103` (2026-12-07). The Mac layer itself is synced separately (to `12fa1103`).
 
 | Q3A | Here |
 | --- | --- |
@@ -233,3 +233,4 @@ against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd6
 | `0c59a5b0` (#577) `Cvar_Set_f`'s word joining | Already here (ET #51, which found it). Q3A's also keeps a value the old miscount dropped within about two bytes of the limit; ET leaves what fit before as it was |
 | `bb38df03`, `409a6d8a` (#581) the GCC flag that keeps loop bounds | Already here: Q3A took it from ET #54 |
 | `6c425a3b` (#584) entities a `map_restart` leaves linked | Does not apply: Q3A's own bound on the lookup (`4f8aeafa`) made it a drop. ET's `SV_GentityNum` has none, and `SV_AreaEntities_r` skips an entity that is not linked, as the new game's are not (by reading) |
+| `1fc42cc0`, `11fc47b4` (#585) a dedicated server's console on Mac OS 9, and its sleep without a map or a network | Ported with the Mac layer sync: the same delta as Q3A's `code/mac`, line endings aside. The `sv_main.c` half applied to ET's `SV_Frame`, which has the same gap; `tests/security/test_server_flood.c` covers it. ET's own watchdog still quits a server that is a minute without a map (`com_watchdog`) |

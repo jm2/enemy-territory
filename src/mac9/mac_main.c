@@ -88,6 +88,14 @@ void Sys_QueEvent( int time, sysEventType_t type, int value, int value2, int ptr
     sysEvent_t *ev;
     int next = (eventHead + 1) % MAX_MAC_EVENTS;
 
+    // A dedicated server's keys are typed at its console (Sys_ConsoleEvent).
+    // Its binds must not run: there is no client to take "-back", so the game
+    // would say it to every player.
+    if ( com_dedicated && com_dedicated->integer
+        && ( type == SE_KEY || type == SE_CHAR || type == SE_MOUSE ) ) {
+        return;
+    }
+
     if (next == eventTail) {
         Sys_DropQueuedEvent();
     }
@@ -292,6 +300,12 @@ void Sys_Init( void ) {
     // Mac OS; without this, DoKeyUp never fires and every key/+action
     // latches down permanently.
     SetEventMask( everyEvent );
+
+    // The console is all a dedicated server has. Com_Init shows it only for a
+    // client's viewlog: on the other platforms it is already there.
+    if ( com_dedicated->integer ) {
+        Sys_ShowConsole( 1, qtrue );
+    }
 
     // Read every frame in Sys_SendKeyEvents once DSp fullscreen is active;
     // was declared but never registered (NULL deref in fullscreen).
@@ -1442,8 +1456,9 @@ static void Sys_Heartbeat( void ) {
 	if ( now - lastTime < HEARTBEAT_MSEC ) {
 		return;
 	}
-	Sys_LogPrintf( "heartbeat: state %i, %i frames in %i msec, %ld bytes free, largest block %ld\n",
-		cls.state, frames, now - lastTime, (long)FreeMem(), (long)MaxBlock() );
+	// for the log only, not the console window
+	Sys_LogRecord( va( "heartbeat: state %i, %i frames in %i msec, %ld bytes free, largest block %ld\n",
+		cls.state, frames, now - lastTime, (long)FreeMem(), (long)MaxBlock() ) );
 	lastTime = now;
 	frames = 0;
 }

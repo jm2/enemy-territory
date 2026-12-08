@@ -895,19 +895,20 @@ NET_Sleep
 sleeps msec or until net socket is ready, as unix_net.c does with select:
 WaitNextEvent gives the time to other processes until the endpoint's
 notifier wakes it for a datagram.  A Mac event, such as a key typed at the
-console, ends the sleep too, as stdin does select.
+console, ends the sleep too, as stdin does select.  Unlike unix_net.c, a
+server without networking sleeps too, rather than hog the Mac.
 ====================
 */
 void NET_Sleep( int msec ) {
 	OTByteCount	bytes;
 	int			start, remaining;
 
-	if ( !endpoint || !com_dedicated->integer ) {
+	if ( !com_dedicated->integer ) {
 		return; // we're not a server, just run full speed
 	}
 
 	netDataArrived = qfalse;
-	if ( OTCountDataBytes( endpoint, &bytes ) == noErr ) {
+	if ( endpoint && OTCountDataBytes( endpoint, &bytes ) == noErr ) {
 		return;	// a datagram is already waiting, so no T_DATA will come
 	}
 

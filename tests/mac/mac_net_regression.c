@@ -1037,8 +1037,10 @@ static void SleepEvent( void ) {
 	Check( Sleep( 50 ) == 0 && waitCalls == 1, "an event ends the sleep" );
 }
 
-/* A client runs full speed, as on Unix; so does a server with no network. */
+/* A client runs full speed, as on Unix.  A server without networking sleeps. */
 static void SleepClient( void ) {
+	int elapsed;
+
 	StartServer();
 	dedicated.integer = 0;
 	Check( Sleep( 50 ) == 0 && waitCalls == 0 && fakeOTCountCalls == 0, "a client does not sleep" );
@@ -1047,7 +1049,9 @@ static void SleepClient( void ) {
 	SetCvar( "net_noudp", "1" );
 	InitNetworking();
 	dedicated.integer = 1;
-	Check( Sleep( 50 ) == 0 && waitCalls == 0 && fakeOTCountCalls == 0, "nor a server without UDP" );
+	elapsed = Sleep( 50 );
+	Check( elapsed >= 50 && elapsed < 67 && waitCalls >= 1 && waitSpins == 0, "a server without UDP sleeps" );
+	Check( fakeOTCountCalls == 0 && fakeOTMisuse == 0, "without using Open Transport" );
 }
 
 /* showip lists the addresses Open Transport reported, as dotted quads */
