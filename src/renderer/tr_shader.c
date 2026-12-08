@@ -1724,7 +1724,7 @@ static void PublishShaderGlobals( void ) {
 		tr.lightGridMulDirected = pending.lightGridMulDirected;
 	}
 	if ( pending.sunShaderName[0] ) {
-		tr.sunShaderName = CopyString( pending.sunShaderName );
+		Q_strncpyz( tr.sunShaderName, pending.sunShaderName, sizeof( tr.sunShaderName ) );
 	}
 }
 
@@ -2571,19 +2571,35 @@ static void R_FreeShader( shader_t *sh ) {
 	R_CacheShaderFree( sh->lightmapIndex < 0 ? va( "%s lm: %i", sh->name, sh->lightmapIndex ) : NULL, sh );
 }
 
-// the zone could not hold a shader: no more are made until the renderer starts again
+// the zone could not hold a shader: no more are made until this much of it is freed,
+// as when a menu, whose text takes up to 6.7 MB, has loaded
+#define SHADER_MEMORY_FREED     ( 64 * 1024 )
 static qboolean shaderMemoryFull;
+static int shaderMemoryLeft;
 
 /*
 ====================
 ShaderMemoryFull
 ====================
 */
-static shader_t *ShaderMemoryFull( shader_t *newShader ) {
+static qboolean ShaderMemoryFull( void ) {
+	if ( shaderMemoryFull && ri.Z_AvailableMemory() - shaderMemoryLeft >= SHADER_MEMORY_FREED ) {
+		shaderMemoryFull = qfalse;
+	}
+	return shaderMemoryFull;
+}
+
+/*
+====================
+RefuseShader
+====================
+*/
+static shader_t *RefuseShader( shader_t *newShader ) {
 	if ( newShader ) {
 		R_FreeShader( newShader );
 	}
 	shaderMemoryFull = qtrue;
+	shaderMemoryLeft = ri.Z_AvailableMemory();
 	ri.Printf( PRINT_WARNING, "WARNING: out of memory for shaders at %s: the rest are the default shader\n", shader.name );
 	return tr.defaultShader;
 }
@@ -2598,7 +2614,7 @@ static shader_t *GeneratePermanentShader( void ) {
 	int i, b;
 	int size, hash;
 
-	if ( shaderMemoryFull ) {
+	if ( ShaderMemoryFull() ) {
 		return tr.defaultShader;
 	}
 
@@ -2610,7 +2626,7 @@ static shader_t *GeneratePermanentShader( void ) {
 	// Ridah, caching system
 	newShader = R_CacheShaderAlloc( shader.lightmapIndex < 0 ? va( "%s lm: %i", shader.name, shader.lightmapIndex ) : NULL, sizeof( shader_t ) );
 	if ( !newShader ) {
-		return ShaderMemoryFull( NULL );
+		return RefuseShader( NULL );
 	}
 
 	*newShader = shader;
@@ -2629,7 +2645,7 @@ static shader_t *GeneratePermanentShader( void ) {
 		// Ridah, caching system
 		newShader->stages[i] = R_CacheShaderAlloc( NULL, sizeof( stages[i] ) );
 		if ( !newShader->stages[i] ) {
-			return ShaderMemoryFull( newShader );
+			return RefuseShader( newShader );
 		}
 
 		*newShader->stages[i] = stages[i];
@@ -2645,7 +2661,7 @@ static shader_t *GeneratePermanentShader( void ) {
 			// Ridah, caching system
 			newShader->stages[i]->bundle[b].texMods = R_CacheShaderAlloc( NULL, size );
 			if ( !newShader->stages[i]->bundle[b].texMods ) {
-				return ShaderMemoryFull( newShader );
+				return RefuseShader( newShader );
 			}
 
 			memcpy( newShader->stages[i]->bundle[b].texMods, stages[i].bundle[b].texMods, size );
@@ -3586,7 +3602,7 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	// done.
 
 	// the map asks for one it could not have at every surface that uses it
-	if ( shaderMemoryFull ) {
+	if ( ShaderMemoryFull() ) {
 		return tr.defaultShader;
 	}
 

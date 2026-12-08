@@ -227,10 +227,11 @@ python3 - "$OUT/zone.inc" <<'B'
 import sys
 s=open('src/qcommon/common.c',encoding='latin-1').read()
 a=s.index('#define ZONEID')
-e='void *Z_TryTagMalloc( int size, int tag ) {' if 'void *Z_TryTagMalloc(' in s else 'void *Z_TagMalloc( int size, int tag ) {'
+e=next(f for f in ('void *Z_TryContentMalloc( int size, int tag ) {','void *Z_TryTagMalloc( int size, int tag ) {','void *Z_TagMalloc( int size, int tag ) {') if f in s)
 b=s.index('\n}\n',s.index(e))+3
 h=('#define HAVE_Z_TRY 1\n' if 'Z_TryTagMalloc' in s[a:b] else '')+('#define HAVE_Z_AVAILABLE 1\n' if 'Z_AvailableMemory' in s[a:b] else '')
 q=open('src/qcommon/qcommon.h',encoding='latin-1').read()
+h+=''.join(l+'\n' for l in q.split('\n') if l.startswith('#define ZONE_CONTENT_RESERVE'))
 c=q.index('typedef enum {\n\tTAG_FREE,'); d=q.index('} memtag_t;',c)+len('} memtag_t;\n')
 open(sys.argv[1],'w',encoding='latin-1').write(h+q[c:d]+s[a:b])
 B

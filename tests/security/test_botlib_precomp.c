@@ -987,6 +987,24 @@ static void Fragmented( void ) {
 	Finish( source );
 }
 
+#ifdef ZONE_CONTENT_RESERVE
+/* what a pk3 asks for leaves the engine its reserve */
+static void ContentReserve( void ) {
+	int blocks = 0, size;
+
+	while ( Z_TryContentMalloc( 60000, TAG_RENDERER ) ) {
+		blocks++;
+	}
+	size = Z_AvailableMemory();
+	Check( blocks && size >= ZONE_CONTENT_RESERVE && size < ZONE_CONTENT_RESERVE + 60000, "content stops at the reserve" );
+	Check( !Z_TryContentMalloc( size - ZONE_CONTENT_RESERVE + 1, TAG_RENDERER ), "a byte into it is refused" );
+	Check( Z_TryContentMalloc( size - ZONE_CONTENT_RESERVE, TAG_RENDERER ) != NULL, "up to it is not" );
+	Check( !Z_TryContentMalloc( -1, TAG_RENDERER ) && !Z_TryContentMalloc( 0x7fffffff, TAG_RENDERER ), "nor a size that is not one" );
+	Check( Z_TryTagMalloc( ZONE_CONTENT_RESERVE / 2, TAG_GENERAL ) != NULL, "the engine can use it" );
+}
+static void RunContentReserve( int a ) { (void)a; ContentReserve(); }
+#endif
+
 static void FragmentedHandle( void ) {
 	pc_token_t pc;
 	int handle, i, j, reads;
@@ -1206,6 +1224,9 @@ static const testcase_t cases[] = {
 	{ "a macro that expands to nothing is consumed and the read goes on", RunEmptyExpansion, 0 },
 	{ "a fragmented zone refuses the source instead of failing fatally", RunFragmented, 0 },
 	{ "a module read after an out-of-memory failure gets an empty token", RunFragmentedHandle, 0 },
+#ifdef ZONE_CONTENT_RESERVE
+	{ "what a pk3 asks for leaves the engine its reserve", RunContentReserve, 0 },
+#endif
 };
 
 static const testcase_t *current;

@@ -3301,6 +3301,7 @@ void CL_InitRef( void ) {
 	ri.Hunk_MemoryRemaining = Hunk_MemoryRemaining;
 	ri.Hunk_AllocationSize = Hunk_AllocationSize;
 	ri.Z_TryMalloc = CL_RefTryMalloc;
+	ri.Z_AvailableMemory = Z_AvailableMemory;
 	ri.CM_DrawDebugSurface = CM_DrawDebugSurface;
 	ri.FS_ReadFile = FS_ReadFile;
 	ri.FS_FreeFile = FS_FreeFile;
