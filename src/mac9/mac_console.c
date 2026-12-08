@@ -95,7 +95,10 @@ qboolean Sys_ConsoleEvent( EventRecord *event ) {
 		// never into a line already entered
 		if ( consoleHead > consoleTail && consoleChars[ ( consoleHead - 1 ) & CONSOLE_MASK ] != 13 ) {
 			consoleHead--;
-			printf( "\033[D \033[D" );	// Retro68's console has no backspace
+			// Retro68's console has no backspace. Flushed first, because
+			// _consolewrite drops an ESC split from its "[D"
+			fflush( stdout );
+			printf( "\033[D \033[D" );
 		}
 	} else if ( ( c >= 32 && c != 127 ) || c == 13 ) {
 		// a full ring takes no more characters, but always a return
