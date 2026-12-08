@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "tr_local.h"
 
 
-#define WAVEVALUE( table, base, amplitude, phase, freq )  ( ( base ) + table[ myftol( ( ( ( phase ) + tess.shaderTime * ( freq ) ) * FUNCTABLE_SIZE ) ) & FUNCTABLE_MASK ] * ( amplitude ) )
+#define WAVEVALUE( table, base, amplitude, phase, freq )  ( ( base ) + table[ R_Ftol( ( ( ( phase ) + tess.shaderTime * ( freq ) ) * FUNCTABLE_SIZE ) ) & FUNCTABLE_MASK ] * ( amplitude ) )
 
 static float *TableForFunc( genFunc_t func ) {
 	switch ( func )
@@ -262,7 +262,7 @@ void RB_CalcBulgeVertexes( deformStage_t *ds ) {
 		int off;
 		float scale;
 
-		off = (float)( FUNCTABLE_SIZE / ( M_PI * 2 ) ) * ( st[0] * ds->bulgeWidth + now );
+		off = R_FloatToInt( (float)( FUNCTABLE_SIZE / ( M_PI * 2 ) ) * ( st[0] * ds->bulgeWidth + now ) );
 
 		scale = tr.sinTable[ off & FUNCTABLE_MASK ] * ds->bulgeHeight;
 
@@ -771,7 +771,7 @@ void RB_CalcWaveAlpha( const waveForm_t *wf, unsigned char *dstColors ) {
 		glow = EvalWaveFormClamped( wf );
 	}
 
-	v = 255 * glow;
+	v = R_FloatToInt( 255 * glow );
 
 	for ( i = 0; i < tess.numVertexes; i++, dstColors += 4 )
 	{
@@ -808,7 +808,7 @@ void RB_CalcModulateAlphasByFog( unsigned char *colors ) {
 		if ( f <= 0.0f ) {
 			colors[ 3 ] = 0;
 		} else {
-			colors[ 3 ] *= f;
+			colors[ 3 ] = (byte)R_FloatToInt( colors[ 3 ] * f );
 		}
 	}
 }
@@ -844,9 +844,9 @@ void RB_CalcModulateColorsByFog( unsigned char *colors ) {
 			colors[ 2 ] = 0;
 		} else
 		{
-			colors[ 0 ] *= f;
-			colors[ 1 ] *= f;
-			colors[ 2 ] *= f;
+			colors[ 0 ] = (byte)R_FloatToInt( colors[ 0 ] * f );
+			colors[ 1 ] = (byte)R_FloatToInt( colors[ 1 ] * f );
+			colors[ 2 ] = (byte)R_FloatToInt( colors[ 2 ] * f );
 		}
 	}
 }
@@ -883,10 +883,10 @@ void RB_CalcModulateRGBAsByFog( unsigned char *colors ) {
 			colors[ 3 ] = 0;
 		} else
 		{
-			colors[ 0 ] *= f;
-			colors[ 1 ] *= f;
-			colors[ 2 ] *= f;
-			colors[ 3 ] *= f;
+			colors[ 0 ] = (byte)R_FloatToInt( colors[ 0 ] * f );
+			colors[ 1 ] = (byte)R_FloatToInt( colors[ 1 ] * f );
+			colors[ 2 ] = (byte)R_FloatToInt( colors[ 2 ] * f );
+			colors[ 3 ] = (byte)R_FloatToInt( colors[ 3 ] * f );
 		}
 	}
 }
@@ -1197,8 +1197,8 @@ void RB_CalcTurbulentTexCoords( const waveForm_t *wf, float *st ) {
 		float s = st[0];
 		float t = st[1];
 
-		st[0] = s + tr.sinTable[ ( ( int ) ( ( ( tess.xyz[i].v[0] + tess.xyz[i].v[2] ) * 1.0 / 128 * 0.125 + now ) * FUNCTABLE_SIZE ) ) & ( FUNCTABLE_MASK ) ] * wf->amplitude;
-		st[1] = t + tr.sinTable[ ( ( int ) ( ( tess.xyz[i].v[1] * 1.0 / 128 * 0.125 + now ) * FUNCTABLE_SIZE ) ) & ( FUNCTABLE_MASK ) ] * wf->amplitude;
+		st[0] = s + tr.sinTable[ R_FloatToInt( ( ( tess.xyz[i].v[0] + tess.xyz[i].v[2] ) * 1.0 / 128 * 0.125 + now ) * FUNCTABLE_SIZE ) & ( FUNCTABLE_MASK ) ] * wf->amplitude;
+		st[1] = t + tr.sinTable[ R_FloatToInt( ( tess.xyz[i].v[1] * 1.0 / 128 * 0.125 + now ) * FUNCTABLE_SIZE ) & ( FUNCTABLE_MASK ) ] * wf->amplitude;
 	}
 }
 
@@ -1265,9 +1265,9 @@ void RB_CalcRotateTexCoords( float degsPerSecond, float *st ) {
 	texModInfo_t tmi;
 
 	degs = -degsPerSecond * timeScale;
-	index = degs * ( FUNCTABLE_SIZE / 360.0f );
+	index = R_FloatToInt( degs * ( FUNCTABLE_SIZE / 360.0f ) ) & FUNCTABLE_MASK;
 
-	sinValue = tr.sinTable[ index & FUNCTABLE_MASK ];
+	sinValue = tr.sinTable[ index ];
 	cosValue = tr.sinTable[ ( index + FUNCTABLE_SIZE / 4 ) & FUNCTABLE_MASK ];
 
 	tmi.matrix[0][0] = cosValue;
@@ -1330,7 +1330,7 @@ void RB_CalcSpecularAlpha( unsigned char *alphas ) {
 		} else {
 			l = l * l;
 			l = l * l;
-			b = l * 255;
+			b = R_FloatToInt( l * 255 );
 			if ( b > 255 ) {
 				b = 255;
 			}
@@ -1367,7 +1367,7 @@ void RB_CalcDiffuseColor( unsigned char *colors ) {
 	numVertexes = tess.numVertexes;
 	for ( i = 0; i < numVertexes; i++, normal += 4, colorsInt++ )
 	{
-		dp = myftol( ENTITY_LIGHT_STEPS * DotProduct( normal, lightDir ) );
+		dp = R_Ftol( ENTITY_LIGHT_STEPS * DotProduct( normal, lightDir ) );
 
 		// ydnar: enable this for twosided lighting
 		//%	if( tess.shader->cullType == CT_TWO_SIDED )

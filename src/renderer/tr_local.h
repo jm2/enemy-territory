@@ -40,6 +40,20 @@ If you have questions concerning this license or the applicable additional terms
 #define GL_INDEX_TYPE       GL_UNSIGNED_INT
 typedef unsigned int glIndex_t;
 
+// Shader numbers are finite, but what they come to at draw time may be past an int's range,
+// or NaN, where C leaves the conversion undefined. These give what PowerPC's own conversion
+// does: the nearest int, and INT_MIN for NaN
+static __inline int R_FloatToInt( double v ) {
+	if ( !( v > -2147483649.0 ) ) {
+		return INT_MIN;
+	}
+	return v < 2147483648.0 ? (int)v : INT_MAX;
+}
+
+static __inline int R_Ftol( float v ) {
+	return v >= -2147483648.0f && v < 2147483648.0f ? (int)myftol( v ) : R_FloatToInt( v );
+}
+
 // everything that is needed by the backend needs
 // to be double buffered to allow it to run in
 // parallel on a dual cpu machine

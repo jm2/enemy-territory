@@ -106,10 +106,10 @@ mkdir "$OUT/jpeg"
 for f in $JPEG; do "$CC" $FLAGS -fno-sanitize=shift,signed-integer-overflow -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
 "$CC" $FLAGS tests/security/test_images.c src/renderer/tr_image_bmp.c src/renderer/tr_image_pcx.c src/renderer/tr_image_tga.c src/renderer/tr_image_jpeg.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/images"
 "$OUT/images"
-# Shader and skin parsing: the tests include the real tr_shader.c and tr_image.c, and
-# the linker drops the parts of the renderer they do not reach. float-cast-overflow is
+# Shader and skin parsing, and what shaders do when drawn: the tests include the real
+# renderer files, and the linker drops what they do not reach. float-cast-overflow is
 # not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints
-for t in shader skin; do
+for t in shader skin shade; do
     "$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=float-cast-overflow -ffunction-sections -fdata-sections tests/security/test_$t.c src/game/q_shared.c src/game/q_math.c -Wl,--gc-sections -lm -o "$OUT/$t"
     ASAN_OPTIONS=detect_leaks=0 "$OUT/$t"
 done
@@ -170,9 +170,10 @@ R
 # second build makes LittleLong and friends swap, as on the big-endian target;
 # LongSwap shifts a byte into the sign bit by design.
 MODELS="tests/security/test_models.c src/renderer/tr_model.c src/renderer/tr_animation_mds.c src/renderer/tr_animation_mdm.c src/renderer/tr_mesh.c src/renderer/tr_cmesh.c src/renderer/tr_surface.c src/game/q_math.c"
-"$CC" $FLAGS -fno-sanitize-recover=all -Isrc/renderer $MODELS -lm -o "$OUT/models"
+MODEL_FLAGS="-fsanitize=float-cast-overflow -fno-sanitize-recover=all -Wl,--wrap=lrintf -Isrc/renderer"
+"$CC" $FLAGS $MODEL_FLAGS $MODELS -lm -o "$OUT/models"
 "$OUT/models"
-"$CC" $FLAGS -fno-sanitize-recover=all -fno-sanitize=shift-base -DMODEL_TEST_SWAP -Isrc/renderer $MODELS -lm -o "$OUT/models_swapped"
+"$CC" $FLAGS $MODEL_FLAGS -fno-sanitize=shift-base -DMODEL_TEST_SWAP $MODELS -lm -o "$OUT/models_swapped"
 "$OUT/models_swapped"
 # BSP preflight: the real CM_LoadMap and RE_LoadWorldMap on corrupted maps. Set
 # BSP_FILES to a list of .bsp files to also load, truncate and mutate each of them.

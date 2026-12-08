@@ -552,7 +552,7 @@ void RB_SurfaceFoliage( srfFoliage_t *srf ) {
 			}
 
 			// set color
-			a = alpha > 1.0f ? 255 : alpha * 255;
+			a = alpha > 1.0f ? 255 : R_FloatToInt( alpha * 255 );
 #if __MACOS__ // LBO 3/15/05. Byte-swap fix for Mac - alpha is in the LSB.
 			srcColor = ( *( (int*) instance->color ) & 0xFFFFFF00 ) | ( a & 0xff );
 #else

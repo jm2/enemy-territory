@@ -63,6 +63,11 @@ void ( APIENTRY * qglPointSize )( GLfloat size );
 void ( APIENTRY * qglVertex3f )( GLfloat x, GLfloat y, GLfloat z );
 void ( APIENTRY * qglVertex3fv )( const GLfloat *v );
 
+/* lrintf, the host's myftol, as the Mac's: a conversion float-cast-overflow sees */
+long __wrap_lrintf( float v ) {
+	return (int)v;
+}
+
 static jmp_buf errorJump;
 static int errorArmed, errorCount, verbose;
 static char lastMessage[256];
@@ -1153,6 +1158,66 @@ static int FromHunk( const void *data ) {
 	return 0;
 }
 
+/* a frame whose bounds have no finite size, so its LOD comes out NaN */
+static void CaseLodSize( void ) {
+	model_t_ m;
+	qhandle_t h;
+	int kind, frame, i;
+
+	for ( kind = K_MD3; kind <= K_MDC; kind++ ) {
+		char name[MAX_QPATH];
+		Build( &m, kind );
+		frame = R32( m.data + ( kind == K_MD3 ? offsetof( md3Header_t, ofsFrames ) : offsetof( mdcHeader_t, ofsFrames ) ) );
+		for ( i = 0; i < 6; i++ ) {
+			WF( m.data + frame + i * 4, i < 3 ? -1e30f : 1e30f );
+		}
+		ResetRenderer();
+		Com_sprintf( name, sizeof( name ), "models/test%s", Ext( kind ) );
+		AddFile( name, m.data, m.length );
+		Com_sprintf( name, sizeof( name ), "models/test_1%s", Ext( kind ) );
+		AddFile( name, m.data, m.length );
+		h = Register( kind == K_MD3 ? "models/test.md3" : "models/test.mdc" );
+		CHECK( h && R_GetModelByHandle( h )->numLods > 1, "model with a coarser LOD did not load" );
+		tr.viewParms.orientation.axis[0][0] = 1;
+		tr.viewParms.orientation.origin[0] = -100;
+		tr.viewParms.projectionMatrix[5] = 1;
+		tr.viewParms.projectionMatrix[11] = -1;
+		if ( h ) {
+			Exercise( h, 0, 0 );
+		}
+	}
+}
+
+/* foliage alpha from shader text's distancecull */
+static int FoliageAlpha( float outer, float alpha, float scale ) {
+	static foliageInstance_t instance;
+	static glIndex_t indexes[3];
+	static vec4_t xyz[3];
+	static vec2_t st[3];
+	static shader_t shader;
+	srfFoliage_t srf;
+
+	ResetRenderer();
+	memset( &srf, 0, sizeof( srf ) );
+	srf.numVerts = srf.numIndexes = 3;
+	srf.numInstances = 1;
+	srf.instances = &instance;
+	srf.indexes = indexes;
+	srf.xyz = srf.normal = xyz;
+	srf.texCoords = srf.lmTexCoords = st;
+	shader.distanceCull[1] = outer;
+	shader.distanceCull[2] = alpha;
+	shader.distanceCull[3] = scale;
+	tess.shader = &shader;
+	RB_SurfaceFoliage( &srf );
+	return tess.numVertexes ? tess_vertexColors[0].v[3] : -1;
+}
+
+static void CaseFoliage( void ) {
+	CHECK( FoliageAlpha( 1000, 0.1f, 1 / 2000.0f ) == 127, "ordinary foliage alpha" );
+	CHECK( FoliageAlpha( FLT_MAX, -FLT_MAX, -1 ) == 0, "extreme foliage alpha" );
+}
+
 /* Models carried from one map to the next by the cache, with no files to load them
    from: LODs that share one model, and the kinds the cache does not keep. */
 static void CaseCache( void ) {
@@ -1543,6 +1608,8 @@ static const struct {
 	{ "pairing", CasePairing },
 	{ "lodframes", CaseLodFrames },
 	{ "lodmix", CaseLodMix },
+	{ "lodsize", CaseLodSize },
+	{ "foliage", CaseFoliage },
 	{ "cache", CaseCache },
 	{ "overlap", CaseOverlap },
 	{ "runtime", CaseRuntime },
