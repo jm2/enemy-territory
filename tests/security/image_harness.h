@@ -29,8 +29,18 @@ static void QDECL H_Error( int level, const char *fmt, ... ) {
 	fprintf( stderr, "\nFAIL: loader raised an error\n" );
 	exit( 1 );
 }
-static void *H_Zone( int size ) { void *p = calloc( 1, size ); if ( !p ) abort(); return p; }
-static void H_Free( void *p ) { free( p ); }
+static void *H_Zone( int size ) { fprintf( stderr, "FAIL: Z_Malloc, which is fatal when the zone is full\n" ); exit( 1 ); }
+static int zoneBlocks, zoneGives = -1;  // blocks until the zone is full; -1 is never
+static void *H_TryZone( int size ) {
+	void *p;
+	if ( !zoneGives ) return NULL;
+	if ( zoneGives > 0 ) zoneGives--;
+	p = malloc( size );
+	if ( !p ) abort();
+	zoneBlocks++;
+	return p;
+}
+static void H_Free( void *p ) { zoneBlocks--; free( p ); }
 
 #undef vsnprintf
 int Q_vsnprintf( char *d, int n, const char *f, va_list a ) { return vsnprintf( d, n, f, a ); }
@@ -49,5 +59,6 @@ static void H_Init( void ) {
 	ri.Printf = H_Printf;
 	ri.Error = H_Error;
 	ri.Z_Malloc = H_Zone;
+	ri.Z_TryMalloc = H_TryZone;
 	ri.Free = H_Free;
 }

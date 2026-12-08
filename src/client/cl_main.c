@@ -3245,9 +3245,9 @@ void *CL_RefMalloc( int size ) {
 }
 #endif
 
-// NULL instead of a fatal error: the map preflight refuses a map whose patch grids do not fit
+// NULL instead of a fatal error: the renderer refuses the map, shader or image that does not fit
 static void *CL_RefTryMalloc( int size ) {
-	return Z_TryTagMalloc( size, TAG_RENDERER );
+	return Z_TryContentMalloc( size, TAG_RENDERER );
 }
 
 /*

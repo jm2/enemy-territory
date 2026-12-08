@@ -1157,6 +1157,21 @@ void *Z_TryTagMalloc( int size, int tag ) {
 
 /*
 ========================
+Z_TryContentMalloc
+
+Z_TryTagMalloc for what a pk3 asks for, which must not take the memory the
+engine goes on to need: a Z_Malloc that fails ends the game
+========================
+*/
+void *Z_TryContentMalloc( int size, int tag ) {
+	if ( size < 0 || Z_AvailableMemory() - size < ZONE_CONTENT_RESERVE ) {
+		return NULL;
+	}
+	return Z_TryTagMalloc( size, tag );
+}
+
+/*
+========================
 Z_Malloc
 ========================
 */

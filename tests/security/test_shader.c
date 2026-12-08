@@ -289,6 +289,92 @@ static void CachedImages( void ) {
 	Check( R_RegisterShaderImages( &sh ) && touched == 4, "a cached shader of 3 frames touches its images" );
 }
 
+/* The zone running out, at the default r_cache and r_cacheShaders 1. In the engine
+ * Z_Malloc is fatal then; Z_TryMalloc answers NULL. */
+static int zoneBlocks, zoneLimit, fatalAllocs;
+static void *ZoneAlloc( int size ) {
+	void *p = malloc( size );
+	memset( p, 0xaa, size );
+	zoneBlocks++;
+	return p;
+}
+static void *ZoneTryAlloc( int size ) { return zoneBlocks < zoneLimit ? ZoneAlloc( size ) : NULL; }
+static void *ZoneFatalAlloc( int size ) {
+	fatalAllocs++;
+	return ZoneAlloc( size );
+}
+static void ZoneFree( void *p ) {
+	zoneBlocks--;
+	free( p );
+}
+
+#define STAGE "{\nmap textures/a.tga\nblendFunc add\ntcMod scroll 1 1\n}\n"
+static void Memory( void ) {
+	static const memFile_t file = { "a.shader",
+		"test/small\n{\n" STAGE "}\ntest/big\n{\n" STAGE "{\nmap textures/a.tga\nblendFunc add\n}\n" STAGE "}\ntest/next\n{\n" STAGE "}\n" };
+	const int bigBlocks = 1 + 3 + 2;    // itself, its stages, their tcMods
+	shader_t *small, *sh;
+	int i, blocks, count;
+
+	r_cache = &one;
+	ri.Z_TryMalloc = ZoneTryAlloc;
+	ri.Z_Malloc = (void *)ZoneFatalAlloc;
+	ri.Free = ZoneFree;
+
+	for ( i = 0; i <= bigBlocks; i++ ) {
+		zoneLimit = 1 << 20;
+		Load( &file, 1, 1 );
+		small = R_FindShader( "test/small", LIGHTMAP_NONE, qtrue );
+		Check( small != tr.defaultShader && small->numUnfoggedPasses == 1, "a shader is made while there is room" );
+		blocks = zoneBlocks;
+		count = tr.numShaders;
+		zoneLimit = blocks + i;
+		sh = R_FindShader( "test/big", LIGHTMAP_NONE, qtrue );
+		if ( i == bigBlocks ) {
+			Check( sh != tr.defaultShader && sh->numUnfoggedPasses == 3 && zoneBlocks == zoneLimit, "a shader that just fits is made" );
+			Check( tr.shaders[sh->index] == sh && tr.sortedShaders[sh->sortedIndex] == sh, "and can be found by its numbers" );
+			break;
+		}
+		Check( sh == tr.defaultShader, "a shader that does not fit is the default shader" );
+		Check( zoneBlocks == blocks && tr.numShaders == count, "and leaves nothing behind" );
+		images = 0;
+		Check( R_FindShader( "test/next", LIGHTMAP_NONE, qtrue ) == tr.defaultShader && !images, "nor is one after it loaded" );
+		Check( RE_RegisterShaderFromImage( "test/font", LIGHTMAP_2D, &white, qfalse ) == tr.defaultShader->index, "nor one from an image" );
+		Check( R_FindShader( "test/small", LIGHTMAP_NONE, qtrue ) == small, "one already made is still found" );
+	}
+	Check( !fatalAllocs, "a full zone is not fatal" );
+
+	/* the last map's shaders make room */
+	zoneLimit = 1 << 20;
+	Load( &file, 1, 1 );
+	R_FindShader( "test/small", LIGHTMAP_NONE, qtrue );
+	R_FindShader( "test/next", LIGHTMAP_NONE, qtrue );
+	R_BackupShaders();
+	Load( &file, 1, 1 );
+	zoneLimit = zoneBlocks + 1;
+	blocks = zoneBlocks;
+	sh = R_FindShader( "test/big", LIGHTMAP_NONE, qtrue );
+	Check( sh != tr.defaultShader && sh->numUnfoggedPasses == 3, "a new shader takes the place of the last map's" );
+	Check( zoneBlocks < blocks + bigBlocks, "which are freed" );
+	zoneLimit = 1 << 20;
+	sh = R_FindShader( "test/small", LIGHTMAP_NONE, qtrue );
+	Check( sh != tr.defaultShader && !strcmp( sh->name, "test/small" ) && sh->numUnfoggedPasses == 1, "and made again when asked for" );
+	R_BackupShaders();
+	R_PurgeShaders( 1 << 20 );
+
+	/* there is always a default shader, and it is not the shadow shader */
+	zoneLimit = 0;
+	Load( &file, 1, 1 );
+	Check( fatalAllocs && tr.defaultShader && tr.shadowShader && tr.defaultShader != tr.shadowShader, "the internal shaders are always made" );
+	zoneLimit = 1 << 20;
+	Load( &file, 1, 1 );
+	Check( R_FindShader( "test/small", LIGHTMAP_NONE, qtrue ) != tr.defaultShader, "the next renderer can make shaders again" );
+
+	r_cache = &zero;
+	ri.Z_Malloc = AllocNamed;
+	printf( "memory: a full zone refuses shaders and keeps the game going\n" );
+}
+
 static void Stages( void ) {
 	char *p;
 	int n;
@@ -880,6 +966,9 @@ int main( int argc, char **argv ) {
 	}
 	if ( Want( "cached" ) ) {
 		CachedImages();
+	}
+	if ( Want( "memory" ) ) {
+		Memory();
 	}
 	if ( Want( "tcmod" ) ) {
 		LongTcMod();

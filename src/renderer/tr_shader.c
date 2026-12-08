@@ -2551,6 +2551,45 @@ static void SortNewShader( void ) {
 
 /*
 ====================
+R_FreeShader
+====================
+*/
+static void R_FreeShader( shader_t *sh ) {
+	int i, b;
+
+	for ( i = 0 ; i < sh->numUnfoggedPasses ; i++ ) {
+		if ( !sh->stages[i] ) {
+			break;
+		}
+		for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
+			if ( sh->stages[i]->bundle[b].texMods ) {
+				R_CacheShaderFree( NULL, sh->stages[i]->bundle[b].texMods );
+			}
+		}
+		R_CacheShaderFree( NULL, sh->stages[i] );
+	}
+	R_CacheShaderFree( sh->lightmapIndex < 0 ? va( "%s lm: %i", sh->name, sh->lightmapIndex ) : NULL, sh );
+}
+
+// the zone could not hold a shader: no more are made until the renderer starts again
+static qboolean shaderMemoryFull;
+
+/*
+====================
+ShaderMemoryFull
+====================
+*/
+static shader_t *ShaderMemoryFull( shader_t *newShader ) {
+	if ( newShader ) {
+		R_FreeShader( newShader );
+	}
+	shaderMemoryFull = qtrue;
+	ri.Printf( PRINT_WARNING, "WARNING: out of memory for shaders at %s: the rest are the default shader\n", shader.name );
+	return tr.defaultShader;
+}
+
+/*
+====================
 GeneratePermanentShader
 ====================
 */
@@ -2559,6 +2598,10 @@ static shader_t *GeneratePermanentShader( void ) {
 	int i, b;
 	int size, hash;
 
+	if ( shaderMemoryFull ) {
+		return tr.defaultShader;
+	}
+
 	if ( tr.numShaders == MAX_SHADERS ) {
 		ri.Printf( PRINT_WARNING, "WARNING: GeneratePermanentShader - MAX_SHADERS hit\n" );
 		return tr.defaultShader;
@@ -2566,6 +2609,9 @@ static shader_t *GeneratePermanentShader( void ) {
 
 	// Ridah, caching system
 	newShader = R_CacheShaderAlloc( shader.lightmapIndex < 0 ? va( "%s lm: %i", shader.name, shader.lightmapIndex ) : NULL, sizeof( shader_t ) );
+	if ( !newShader ) {
+		return ShaderMemoryFull( NULL );
+	}
 
 	*newShader = shader;
 
@@ -2575,14 +2621,6 @@ static shader_t *GeneratePermanentShader( void ) {
 		newShader->fogPass = FP_LE;
 	}
 
-	tr.shaders[ tr.numShaders ] = newShader;
-	newShader->index = tr.numShaders;
-
-	tr.sortedShaders[ tr.numShaders ] = newShader;
-	newShader->sortedIndex = tr.numShaders;
-
-	tr.numShaders++;
-
 	for ( i = 0 ; i < newShader->numUnfoggedPasses ; i++ ) {
 		if ( !stages[i].active ) {
 			newShader->stages[i] = NULL;    // Ridah, make sure it's null
@@ -2590,22 +2628,37 @@ static shader_t *GeneratePermanentShader( void ) {
 		}
 		// Ridah, caching system
 		newShader->stages[i] = R_CacheShaderAlloc( NULL, sizeof( stages[i] ) );
+		if ( !newShader->stages[i] ) {
+			return ShaderMemoryFull( newShader );
+		}
 
 		*newShader->stages[i] = stages[i];
+		for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
+			newShader->stages[i]->bundle[b].texMods = NULL;
+		}
 
 		for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
 			if ( !newShader->stages[i]->bundle[b].numTexMods ) {
-				// make sure unalloc'd texMods aren't pointing to some random point in memory
-				newShader->stages[i]->bundle[b].texMods = NULL;
 				continue;
 			}
 			size = newShader->stages[i]->bundle[b].numTexMods * sizeof( texModInfo_t );
 			// Ridah, caching system
 			newShader->stages[i]->bundle[b].texMods = R_CacheShaderAlloc( NULL, size );
+			if ( !newShader->stages[i]->bundle[b].texMods ) {
+				return ShaderMemoryFull( newShader );
+			}
 
 			memcpy( newShader->stages[i]->bundle[b].texMods, stages[i].bundle[b].texMods, size );
 		}
 	}
+
+	tr.shaders[ tr.numShaders ] = newShader;
+	newShader->index = tr.numShaders;
+
+	tr.sortedShaders[ tr.numShaders ] = newShader;
+	newShader->sortedIndex = tr.numShaders;
+
+	tr.numShaders++;
 
 	SortNewShader();
 
@@ -3532,6 +3585,11 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	}
 	// done.
 
+	// the map asks for one it could not have at every surface that uses it
+	if ( shaderMemoryFull ) {
+		return tr.defaultShader;
+	}
+
 	// clear the global shader
 	memset( &shader, 0, sizeof( shader ) );
 	memset( &stages, 0, sizeof( stages ) );
@@ -4013,6 +4071,8 @@ CreateInternalShaders
 */
 static void CreateInternalShaders( void ) {
 	tr.numShaders = 0;
+	tr.defaultShader = tr.shadowShader = NULL;
+	shaderMemoryFull = qfalse;
 
 	// init the default shader
 	memset( &shader, 0, sizeof( shader ) );
@@ -4049,13 +4109,24 @@ static shader_t *backupHashTable[FILE_HASH_SIZE];
 /*
 ===============
 R_CacheShaderAlloc
+
+NULL where the zone cannot spare it, even without the last map's unused
+shaders, except for the two internal shaders, which there must be
 ===============
 */
 //int g_numshaderallocs = 0;
 //void *R_CacheShaderAlloc( int size ) {
 void* R_CacheShaderAllocExt( const char* name, int size, const char* file, int line ) {
 	if ( r_cache->integer && r_cacheShaders->integer ) {
-		void* ptr = ri.Z_Malloc( size );
+		void* ptr = ri.Z_TryMalloc( size );
+
+		if ( !ptr ) {
+			R_PurgeShaders( numBackupShaders );
+			ptr = ri.Z_TryMalloc( size );
+		}
+		if ( !ptr && !tr.shadowShader ) {
+			ptr = ri.Z_Malloc( size );
+		}
 
 //		g_numshaderallocs++;
 
@@ -4174,7 +4245,7 @@ qboolean R_ShaderCanBeCached( shader_t *sh ) {
 }
 
 void R_PurgeLightmapShaders( void ) {
-	int j, b, i = 0;
+	int i = 0;
 	shader_t *sh, *shPrev, *next;
 
 	for ( i = 0; i < sizeof( backupHashTable ) / sizeof( backupHashTable[0] ); i++ ) {
@@ -4197,18 +4268,7 @@ void R_PurgeLightmapShaders( void ) {
 
 				numBackupShaders--;
 
-				for ( j = 0 ; j < sh->numUnfoggedPasses ; j++ ) {
-					if ( !sh->stages[j] ) {
-						break;
-					}
-					for ( b = 0 ; b < NUM_TEXTURE_BUNDLES ; b++ ) {
-						if ( sh->stages[j]->bundle[b].texMods ) {
-							R_CacheShaderFree( NULL, sh->stages[j]->bundle[b].texMods );
-						}
-					}
-					R_CacheShaderFree( NULL, sh->stages[j] );
-				}
-				R_CacheShaderFree( sh->lightmapIndex < 0 ? va( "%s lm: %i", sh->name, sh->lightmapIndex ) : NULL, sh );
+				R_FreeShader( sh );
 
 				sh = next;
 
