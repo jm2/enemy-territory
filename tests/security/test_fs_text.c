@@ -1,4 +1,6 @@
-/* files.c, extracted: FS_ListFilteredFiles with an empty path, and the key files
+/* files.c, extracted: FS_ListFilteredFiles with an empty path or no memory left;
+ * the order FS_AddGameDirectory loads pk3s in, and how many; the download list
+ * FS_ComparePaks makes; and the key files
  * (etkey, rtcwkey) refused by name in any letter case to the read guard, the
  * existence probe, FS_FOpenFileWrite, FS_FOpenFileAppend and FS_Rename, while
  * other names still pass. HFS opens "ETKEY" as etkey. Run under ASan.
@@ -14,6 +16,7 @@
 
 void QDECL Com_Error( int code, const char *fmt, ... ) { fprintf( stderr, "FAIL: unexpected Com_Error: %s\n", fmt ); exit( 2 ); }
 void QDECL Com_Printf( const char *fmt, ... ) {}
+void QDECL Com_DPrintf( const char *fmt, ... ) {}
 void Com_Memset( void *d, const int v, const size_t c ) { memset( d, v, c ); }
 void Com_Memcpy( void *d, const void *s, const size_t c ) { memcpy( d, s, c ); }
 #undef vsnprintf
@@ -48,8 +51,23 @@ void *Z_Malloc( int size ) { return calloc( 1, size ); }
 int Com_FilterPath( char *filter, char *name, int casesensitive ) { return 0; }
 #include FS_TYPES_INC
 static searchpath_t *fs_searchpaths;
+static int memory = 1 << 20;
+void *Z_TryContentMalloc( int size, int tag ) { return memory-- > 0 ? malloc( size ) : NULL; }
+static char loaded[2048][32];
+static int numLoaded, numRequired;
+static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean required ) {
+	Q_strncpyz( loaded[numLoaded++], basename, sizeof( loaded[0] ) );
+	numRequired += required;
+	return NULL;
+}
+static int fs_numServerReferencedPaks, fs_serverReferencedPaks[MAX_SEARCH_PATHS];
+static char *fs_serverReferencedPakNames[MAX_SEARCH_PATHS];
+qboolean FS_SV_FileExists( const char *file ) { return !strcmp( file, "legacy/have.pk3" ); }
+qboolean CL_WWWBadChecksum( const char *pakname ) { return qfalse; }
 qboolean FS_PakIsPure( pack_t *p ) { return qtrue; }
-char **Sys_ListFiles( const char *d, const char *e, char *f, int *n, qboolean w ) { *n = 0; return NULL; }
+static char **sysFiles;
+static int numSysFiles;
+char **Sys_ListFiles( const char *d, const char *e, char *f, int *n, qboolean w ) { *n = numSysFiles; return sysFiles; }
 void Sys_FreeFileList( char **list ) {}
 
 #include FS_TEXT_INC
@@ -92,6 +110,97 @@ static void ListEmpty( void ) {
 	free( list );
 	free( empty );
 	printf( "list empty path: passed\n" );
+}
+
+/* a pk3 can have more names than the zone has room for */
+static void ListFull( void ) {
+	static fileInPack_t files[3] = { { "scripts/a.shader" }, { "scripts/b.shader" }, { "scripts/c.shader" } };
+	static pack_t pak;
+	static searchpath_t pakPath = { NULL, &pak, NULL };
+	char **list;
+	int n;
+
+	pak.numfiles = 3;
+	pak.buildBuffer = files;
+	fs_searchpaths = &pakPath;
+	memory = 2;
+	list = FS_ListFilteredFiles( "scripts", ".shader", NULL, &n );
+	Check( n == 2 && !strcmp( list[1], "b.shader" ) && !list[2], "a full zone cuts the list", "scripts" );
+	free( list[0] );
+	free( list[1] );
+	free( list );
+	memory = 0;
+	list = FS_ListFilteredFiles( "scripts", ".shader", NULL, &n );
+	Check( n == 0 && !list, "or leaves none", "scripts" );
+	memory = 1 << 20;
+	fs_searchpaths = NULL;
+	printf( "list without memory: passed\n" );
+}
+
+/* no number of pk3s keeps out the game's own */
+static void Paks( void ) {
+	static char names[1100][16], *list[1100];
+	int i;
+
+	for ( i = 0; i < 1100; i++ ) {
+		snprintf( names[i], sizeof( names[i] ), i == 1098 ? "pak0.pk3" : i == 1099 ? "zz.pk3" : "a%04d.pk3", 1097 - i );
+		list[i] = names[i];
+	}
+	sysFiles = list;
+	numSysFiles = 1100;
+	FS_AddGameDirectory( "base", "etmain" );
+	Check( numLoaded == 1024 && numRequired == 1 && !strcmp( loaded[1023], "pak0.pk3" ), "pak0 loads among 1,100 pk3s", loaded[1023] );
+	for ( i = 1; i < numLoaded; i++ ) {
+		Check( strcmp( loaded[i - 1], loaded[i] ) < 0, "pk3s load in order", loaded[i] );
+	}
+	numSysFiles = numLoaded = numRequired = 0;
+	FS_AddGameDirectory( "base", "empty" );
+	Check( !numLoaded, "a folder with none", "empty" );
+	strcpy( fs_gamedir, "etmain" );
+	while ( fs_searchpaths ) {
+		searchpath_t *next = fs_searchpaths->next;
+
+		free( fs_searchpaths->dir );
+		free( fs_searchpaths );
+		fs_searchpaths = next;
+	}
+	printf( "pk3 loading: passed\n" );
+}
+
+/* the list of downloads never ends in part of a name */
+static void Needed( void ) {
+	static char filler[64][128], last[64];
+	char needed[1024];
+	int i, pad, whole = 0;
+
+	fs_serverReferencedPakNames[0] = "etmain/pak0";
+	fs_serverReferencedPakNames[1] = "legacy/have";
+	fs_serverReferencedPaks[1] = 0x1234;
+	fs_serverReferencedPakNames[2] = "etmain/map";
+	fs_numServerReferencedPaks = 3;
+	Check( FS_ComparePaks( needed, sizeof( needed ), qtrue ) &&
+		   !strcmp( needed, "@legacy/have.pk3@legacy/have.00001234.pk3@etmain/map.pk3@etmain/map.pk3" ), "the download list", needed );
+
+	/* a pak the list has room for only part of, wherever it is cut */
+	for ( pad = 0; pad < 60; pad++ ) {
+		for ( i = 0; i < 9; i++ ) {
+			snprintf( filler[i], sizeof( filler[i] ), "etmain/%d%0*d", i, i == 8 ? 1 + pad : 42, 0 );
+			fs_serverReferencedPakNames[i] = filler[i];
+		}
+		strcpy( last, "etmain/pak3.pk3x" );
+		fs_serverReferencedPakNames[9] = last;
+		fs_numServerReferencedPaks = 10;
+		Check( FS_ComparePaks( needed, sizeof( needed ), qtrue ), "paks are needed", needed );
+		i = strlen( needed );
+		Check( i < 1023 && !strcmp( needed + i - 4, ".pk3" ), "the list is cut between pairs", needed );
+		Check( strcmp( needed + i - 16, "@etmain/pak3.pk3" ), "a cut name is not another pak's", needed );
+		for ( i = 0; needed[i]; i++ ) {
+			whole += needed[i] == '@';
+		}
+		Check( !( whole & 1 ), "every name has its pair", needed );
+	}
+	fs_numServerReferencedPaks = 0;
+	printf( "download list: passed\n" );
 }
 
 static const char *keys[] = {
@@ -170,7 +279,7 @@ static void KeyWrite( void ) {
 
 int main( int argc, char **argv ) {
 	static const struct { const char *name; void ( *run )( void ); } cases[] = {
-		{ "list", ListEmpty }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
+		{ "list", ListEmpty }, { "listfull", ListFull }, { "paks", Paks }, { "needed", Needed }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
 	};
 	char p[MAX_OSPATH * 2];
 	int i;

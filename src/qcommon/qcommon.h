@@ -617,11 +617,14 @@ void Com_DumpFlightRecord( const char *fileName );
 #endif
 
 int Cvar_Flags( const char *var_name );
+int Cvar_CountFlags( int flags );
+// returns how many cvars have any of these flags
 qboolean FS_Initialized();
 qboolean FS_CheckQPath( const char *qpath );
 qboolean FS_CheckGameDir( const char *dir );
 qboolean FS_CheckPakName( const char *name );
 qboolean FS_CheckDownloadName( const char *name );
+qboolean FS_RequiredPak( const char *pk3 );
 
 void    FS_InitFilesystem( void );
 void    FS_Shutdown( qboolean closemfp );
@@ -916,6 +919,7 @@ extern int time_backend;            // renderer backend time
 extern int com_frameTime;
 extern int com_frameMsec;
 extern int com_expectedhunkusage;
+#define MAX_HUNKUSAGE_FILE  16384       // a longer hunkusage.dat is ignored: a pk3 can hold one of any size
 extern int com_hunkusedvalue;
 
 extern qboolean com_errorEntered;
@@ -971,6 +975,9 @@ void Z_Free( void *ptr );
 void Z_FreeTags( int tag );
 int Z_AvailableMemory( void );
 void *Z_TryTagMalloc( int size, int tag );
+// what Z_TryContentMalloc leaves of the main zone. A stock game uses about 2 MB of the Mac's 10
+#define ZONE_CONTENT_RESERVE    ( 2 * 1024 * 1024 )
+void *Z_TryContentMalloc( int size, int tag );
 void Z_LogHeap( void );
 
 void Hunk_Clear( void );

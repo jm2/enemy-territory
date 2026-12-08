@@ -24,12 +24,15 @@
 
 /*
  * Memory allocation and ri.Freeing are controlled by the regular library
- * routines ri.Malloc() and ri.Free().
+ * routines ri.Z_TryMalloc() and ri.Free().  A file's width and sampling
+ * factors decide how much decoding asks for; on NULL the library raises an
+ * error, which R_LoadJPG takes for a bad file.  SaveJPG's errors are fatal.
  */
+#define GET_MEMORY( cinfo, size )  ( ( cinfo )->is_decompressor ? ri.Z_TryMalloc( size ) : ri.Z_Malloc( size ) )
 
 GLOBAL void *
 jpeg_get_small( j_common_ptr cinfo, size_t sizeofobject ) {
-	return (void *) ri.Z_Malloc( sizeofobject );
+	return (void *) GET_MEMORY( cinfo, sizeofobject );
 }
 
 GLOBAL void
@@ -47,7 +50,7 @@ jpeg_free_small( j_common_ptr cinfo, void * object, size_t sizeofobject ) {
 
 GLOBAL void FAR *
 jpeg_get_large( j_common_ptr cinfo, size_t sizeofobject ) {
-	return (void FAR *) ri.Z_Malloc( sizeofobject );
+	return (void FAR *) GET_MEMORY( cinfo, sizeofobject );
 }
 
 GLOBAL void

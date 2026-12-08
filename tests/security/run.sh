@@ -53,10 +53,24 @@ s=open('src/qcommon/files.c',encoding='latin-1').read()
 a=s.index('#define MAX_ZPATH'); b=s.index('} pack_t;',a)+len('} pack_t;\n')
 c=s.index('static long FS_HashFileName'); d=s.index('\n}\n',c)+3
 e=s.index('static pack_t *FS_LoadZipFile('); f=s.index('\n}\n',e)+3
-open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[c:d]+s[e:f])
+def fn(sig):
+    g=s.index(sig); return s[g:s.index('\n}\n',g)+3]
+g=s.index('#define MAX_PACK_INDEX_BYTES'); h=s.index('\n',s.index('#define MAX_ONE_PACK_INDEX_BYTES'))+1
+open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[g:h]+s[c:d]+s[e:f]+
+    fn('qboolean FS_FilenameCompare(')+fn('qboolean FS_idPak( char *pak, char *base ) {')+fn('qboolean FS_RequiredPak('))
 Z
 "$CC" $FLAGS "-DZIP_INC=\"$OUT/zip.inc\"" tests/security/test_zip.c src/qcommon/unzip.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/zip"
 "$OUT/zip"
+# hunkusage.dat: the two readers and the rewriter alone, their files need the whole engine
+python3 - "$OUT/hunkusage.inc" <<'H'
+import sys
+out=''
+for p,sig in (('src/client/cl_cgame.c','void CL_SetExpectedHunkUsage('),('src/client/cl_cgame.c','void CL_UpdateLevelHunkUsage( void ) {'),('src/server/sv_init.c','void SV_SetExpectedHunkUsage(')):
+    s=open(p,encoding='latin-1').read(); a=s.index(sig); out+=s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(out)
+H
+"$CC" $FLAGS "-DHUNKUSAGE_INC=\"$OUT/hunkusage.inc\"" tests/security/test_hunkusage.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/hunkusage"
+"$OUT/hunkusage"
 # COM_ParseExt, Info_SetValueForKey and va from q_shared.c, and tab completion's FindMatches
 # with the statics it works on, verbatim from common.c (adapted from Quake III 7ef6c86b)
 python3 - "$OUT/findmatches.inc" <<'F'
@@ -67,7 +81,7 @@ open(sys.argv[1],'w',encoding='latin-1').write('#line %d "src/qcommon/common.c"\
 F
 "$CC" $FLAGS "-DFINDMATCHES_INC=\"$OUT/findmatches.inc\"" tests/security/test_text.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/text"
 "$OUT/text"
-# files.c's empty-path listing and key file guards: its file needs the whole engine
+# files.c's listing, key file guards, pk3 loading order and download list: its file needs the whole engine
 python3 - "$OUT/fs_types.inc" "$OUT/fs_text.inc" <<'K'
 import re,sys
 s=open('src/qcommon/files.c',encoding='latin-1').read()
@@ -83,7 +97,9 @@ out=[fn('static fileHandle_t FS_HandleForFile( void ) {'),
      fn('static qboolean FS_CheckWriteIsNotKey( const char *filename, const char *function ) {',True),
      fn('void FS_Rename( const char *from, const char *to ) {'),
      fn('fileHandle_t FS_FOpenFileWrite( const char *filename ) {'),
-     fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {')]
+     fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {'),
+     fn('qboolean FS_FilenameCompare('), fn('qboolean FS_idPak( char *pak, char *base ) {'), fn('qboolean FS_RequiredPak('),
+     fn('int FS_PathCmp('), fn('static int QDECL paksort('), '#define MAX_PAKFILES 1024\n'+fn('static void FS_AddGameDirectory('), fn('qboolean FS_ComparePaks(')]
 e=s.index('#define MAX_FOUND_FILES'); out.append(s[e:s.index('\n}\n',s.index('char **FS_ListFilteredFiles('))+3])
 # FS_FOpenFileRead's two guards, as the real code has them: the read refusal and the existence probe
 r=fn('int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {')
@@ -106,10 +122,10 @@ mkdir "$OUT/jpeg"
 for f in $JPEG; do "$CC" $FLAGS -fno-sanitize=shift,signed-integer-overflow -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
 "$CC" $FLAGS tests/security/test_images.c src/renderer/tr_image_bmp.c src/renderer/tr_image_pcx.c src/renderer/tr_image_tga.c src/renderer/tr_image_jpeg.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/images"
 "$OUT/images"
-# Shader and skin parsing: the tests include the real tr_shader.c and tr_image.c, and
-# the linker drops the parts of the renderer they do not reach. float-cast-overflow is
+# Shader and skin parsing, and what shaders do when drawn: the tests include the real
+# renderer files, and the linker drops what they do not reach. float-cast-overflow is
 # not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints
-for t in shader skin; do
+for t in shader skin shade; do
     "$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=float-cast-overflow -ffunction-sections -fdata-sections tests/security/test_$t.c src/game/q_shared.c src/game/q_math.c -Wl,--gc-sections -lm -o "$OUT/$t"
     ASAN_OPTIONS=detect_leaks=0 "$OUT/$t"
 done
@@ -173,9 +189,10 @@ R
 # second build makes LittleLong and friends swap, as on the big-endian target;
 # LongSwap shifts a byte into the sign bit by design.
 MODELS="tests/security/test_models.c src/renderer/tr_model.c src/renderer/tr_animation_mds.c src/renderer/tr_animation_mdm.c src/renderer/tr_mesh.c src/renderer/tr_cmesh.c src/renderer/tr_surface.c src/game/q_math.c"
-"$CC" $FLAGS -fno-sanitize-recover=all -Isrc/renderer $MODELS -lm -o "$OUT/models"
+MODEL_FLAGS="-fsanitize=float-cast-overflow -fno-sanitize-recover=all -Wl,--wrap=lrintf -Isrc/renderer"
+"$CC" $FLAGS $MODEL_FLAGS $MODELS -lm -o "$OUT/models"
 "$OUT/models"
-"$CC" $FLAGS -fno-sanitize-recover=all -fno-sanitize=shift-base -DMODEL_TEST_SWAP -Isrc/renderer $MODELS -lm -o "$OUT/models_swapped"
+"$CC" $FLAGS $MODEL_FLAGS -fno-sanitize=shift-base -DMODEL_TEST_SWAP $MODELS -lm -o "$OUT/models_swapped"
 "$OUT/models_swapped"
 # BSP preflight: the real CM_LoadMap and RE_LoadWorldMap on corrupted maps. Set
 # BSP_FILES to a list of .bsp files to also load, truncate and mutate each of them.
@@ -230,10 +247,11 @@ python3 - "$OUT/zone.inc" <<'B'
 import sys
 s=open('src/qcommon/common.c',encoding='latin-1').read()
 a=s.index('#define ZONEID')
-e='void *Z_TryTagMalloc( int size, int tag ) {' if 'void *Z_TryTagMalloc(' in s else 'void *Z_TagMalloc( int size, int tag ) {'
+e=next(f for f in ('void *Z_TryContentMalloc( int size, int tag ) {','void *Z_TryTagMalloc( int size, int tag ) {','void *Z_TagMalloc( int size, int tag ) {') if f in s)
 b=s.index('\n}\n',s.index(e))+3
 h=('#define HAVE_Z_TRY 1\n' if 'Z_TryTagMalloc' in s[a:b] else '')+('#define HAVE_Z_AVAILABLE 1\n' if 'Z_AvailableMemory' in s[a:b] else '')
 q=open('src/qcommon/qcommon.h',encoding='latin-1').read()
+h+=''.join(l+'\n' for l in q.split('\n') if l.startswith('#define ZONE_CONTENT_RESERVE'))
 c=q.index('typedef enum {\n\tTAG_FREE,'); d=q.index('} memtag_t;',c)+len('} memtag_t;\n')
 open(sys.argv[1],'w',encoding='latin-1').write(h+q[c:d]+s[a:b])
 B

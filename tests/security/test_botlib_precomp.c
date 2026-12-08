@@ -740,8 +740,6 @@ static void GoodNumbers( void ) {
 /* $evalfloat's integer value: what the old cast gave wherever it was defined,
    saturated only past ULONG_MAX and below LONG_MIN */
 static void FloatIntegers( void ) {
-	/* the text goes through Q_fabs, a float, so only the integer values
-	   are checked */
 	source_t *source;
 	token_t token;
 
@@ -773,6 +771,41 @@ static void FloatIntegers( void ) {
 	Check( Read( source, &token ) && token.type == TT_NUMBER && token.intvalue == 0, "ten times LONG_MIN saturates to 0" );
 	/* an integer divisor whose float value is 0 */
 	Expect( source, TT_NUMBER, "5" );
+	Expect( source, TT_NAME, "end" );
+	ExpectEnd( source );
+	Finish( source );
+}
+
+/* a float result's text: a float's digits, and the whole number past a float's range */
+static void FloatText( void ) {
+	char big[64];
+	source_t *source;
+	token_t token;
+	int i;
+
+	snprintf( big, sizeof( big ), "%1.2f", 1e21 * 1e21 );
+	Begin();
+	for ( i = 0; i < 2; i++ ) {
+		const char *open = i ? "\n#evalfloat " : "$evalfloat(", *close = i ? "\n" : ") ";
+		Append( "%s16777217.5%s%s-123456789.25%s%s0.005%s", open, close, open, close, open, close );
+		Append( "%s0.0 * -1.0%s%s340282346638528859811704183484516925440.0%s", open, close, open, close );
+		Append( "%s1000000000000000000000.0 * 1000000000000000000000.0%s", open, close );
+		Append( "%s1000000000000000000000.0 * -1000000000000000000000.0%s", open, close );
+	}
+	Append( "end\n" );
+	AddFile( "floattext.menu", text );
+	source = Load( "floattext.menu" );
+	for ( i = 0; i < 2; i++ ) {
+		ReadNumber( source, &token, "16777218.00" );
+		Expect( source, TT_PUNCTUATION, "-" );
+		ReadNumber( source, &token, "123456792.00" );
+		ReadNumber( source, &token, "0.00" );
+		ReadNumber( source, &token, "0.00" );
+		ReadNumber( source, &token, "340282346638528859811704183484516925440.00" );
+		ReadNumber( source, &token, big );
+		Expect( source, TT_PUNCTUATION, "-" );
+		ReadNumber( source, &token, big );
+	}
 	Expect( source, TT_NAME, "end" );
 	ExpectEnd( source );
 	Finish( source );
@@ -987,6 +1020,24 @@ static void Fragmented( void ) {
 	Finish( source );
 }
 
+#ifdef ZONE_CONTENT_RESERVE
+/* what a pk3 asks for leaves the engine its reserve */
+static void ContentReserve( void ) {
+	int blocks = 0, size;
+
+	while ( Z_TryContentMalloc( 60000, TAG_RENDERER ) ) {
+		blocks++;
+	}
+	size = Z_AvailableMemory();
+	Check( blocks && size >= ZONE_CONTENT_RESERVE && size < ZONE_CONTENT_RESERVE + 60000, "content stops at the reserve" );
+	Check( !Z_TryContentMalloc( size - ZONE_CONTENT_RESERVE + 1, TAG_RENDERER ), "a byte into it is refused" );
+	Check( Z_TryContentMalloc( size - ZONE_CONTENT_RESERVE, TAG_RENDERER ) != NULL, "up to it is not" );
+	Check( !Z_TryContentMalloc( -1, TAG_RENDERER ) && !Z_TryContentMalloc( 0x7fffffff, TAG_RENDERER ), "nor a size that is not one" );
+	Check( Z_TryTagMalloc( ZONE_CONTENT_RESERVE / 2, TAG_GENERAL ) != NULL, "the engine can use it" );
+}
+static void RunContentReserve( int a ) { (void)a; ContentReserve(); }
+#endif
+
 static void FragmentedHandle( void ) {
 	pc_token_t pc;
 	int handle, i, j, reads;
@@ -1145,6 +1196,7 @@ static void RunGoodExpressions( int a ) { (void)a; GoodExpressions(); }
 static void RunBadNumber( int a ) { BadNumber( a ); }
 static void RunGoodNumbers( int a ) { (void)a; GoodNumbers(); }
 static void RunFloatIntegers( int a ) { (void)a; FloatIntegers(); }
+static void RunFloatText( int a ) { (void)a; FloatText(); }
 static void RunEscapes( int a ) { (void)a; Escapes(); }
 static void RunLiterals( int a ) { (void)a; Literals(); }
 static void RunLive( int a ) { (void)a; LiveTokens(); }
@@ -1195,6 +1247,7 @@ static const testcase_t cases[] = {
 	{ "a 32-digit decimal number is refused", RunBadNumber, 3 },
 	{ "ULONG_MAX, uppercase hex, a trailing dot, 1e30 and long fractions", RunGoodNumbers, 0 },
 	{ "$evalfloat integer values at the unsigned long and LONG_MIN edges", RunFloatIntegers, 0 },
+	{ "$evalfloat's text, past a float's range too", RunFloatText, 0 },
 	{ "40-digit numeric escapes stop at 0xFF", RunEscapes, 0 },
 	{ "PS_ReadLiteral keeps its cursor inside the script", RunLiterals, 0 },
 	{ "live token budget", RunLive, 0 },
@@ -1206,6 +1259,9 @@ static const testcase_t cases[] = {
 	{ "a macro that expands to nothing is consumed and the read goes on", RunEmptyExpansion, 0 },
 	{ "a fragmented zone refuses the source instead of failing fatally", RunFragmented, 0 },
 	{ "a module read after an out-of-memory failure gets an empty token", RunFragmentedHandle, 0 },
+#ifdef ZONE_CONTENT_RESERVE
+	{ "what a pk3 asks for leaves the engine its reserve", RunContentReserve, 0 },
+#endif
 };
 
 static const testcase_t *current;

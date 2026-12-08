@@ -1218,10 +1218,10 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 		if ( lodScale < 0.35 ) {   // allow dead to lod down to 35% (even if below surf->minLod) (%35 is arbitrary and probably not good generally.  worked for the blackguard/infantry as a test though)
 			lodScale = 0.35;
 		}
-		render_count = (int)( (float) surface->numVerts * lodScale );
+		render_count = R_FloatToInt( (float) surface->numVerts * lodScale );
 
 	} else {
-		render_count = (int)( (float) surface->numVerts * lodScale );
+		render_count = R_FloatToInt( (float) surface->numVerts * lodScale );
 		if ( render_count < surface->minLod ) {
 			if ( !( refent->reFlags & REFLAG_DEAD_LOD ) ) {
 				render_count = surface->minLod;

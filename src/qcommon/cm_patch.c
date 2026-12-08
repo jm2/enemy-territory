@@ -600,6 +600,11 @@ static int CM_FindPlane( float *p1, float *p2, float *p3 ) {
 		return i;
 	}
 
+	// points far enough apart overflow the cross product, and BaseWindingForPlane drops on NaN
+	if ( plane[0] != plane[0] && plane[1] != plane[1] && plane[2] != plane[2] ) {
+		return CM_PATCH_UNRESOLVABLE_PLANE;
+	}
+
 	// add a new plane
 	if ( numPlanes == MAX_PATCH_PLANES ) {
 		return CM_PATCH_PLANE_LIMIT;

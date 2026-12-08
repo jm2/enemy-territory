@@ -175,9 +175,10 @@ typedef struct {
 #else
 	void    *( *Z_Malloc )( int bytes );
 #endif
-	// a TAG_RENDERER block, not zero filled, or NULL where the zone has no
-	// free block large enough (Z_TryTagMalloc)
+	// a TAG_RENDERER block, not zero filled, or NULL where the zone cannot
+	// spare one (Z_TryContentMalloc)
 	void    *( *Z_TryMalloc )( int bytes );
+	int ( *Z_AvailableMemory )( void );
 	void ( *Free )( void *buf );
 	void ( *Tag_Free )( void );
 

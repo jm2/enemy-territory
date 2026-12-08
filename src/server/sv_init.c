@@ -439,6 +439,10 @@ void SV_SetExpectedHunkUsage( char *mapname ) {
 	int len;
 
 	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
+	if ( len > MAX_HUNKUSAGE_FILE ) {
+		FS_FCloseFile( handle );
+		len = -1;
+	}
 	if ( len >= 0 ) { // the file exists, so read it in, strip out the current entry for this map, and save it out, so we can append the new value
 
 		buf = (char *)Z_Malloc( len + 1 );

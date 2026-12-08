@@ -432,7 +432,27 @@ static void KeptBuilds( void ) {
 	Check( CM_PreflightPatchCollide( &preflightGrid, 3, 3, refused, sizes, &build ) != NULL && build == NULL, "a refused patch keeps no build" );
 }
 
+/* Rounding at huge coordinates can leave a winding's points on alternate sides of a
+ * border: each chop then makes half as many points again. */
+static void AlternateSides( void ) {
+	static vec3_t normal = { 0, 0, 1 };
+	winding_t *w;
+	int i, n;
+
+	for ( n = 4; n <= 42; n++ ) {
+		w = AllocWinding( n );
+		w->numpoints = n;
+		for ( i = 0; i < n; i++ ) {
+			VectorSet( w->p[i], i, 0, i & 1 ? 1 : -1 );
+		}
+		ChopWindingInPlace( &w, normal, 0, 0.1f );
+		Check( w->numpoints == n / 2 + ( n & ~1 ), "every point that crosses is split" );
+		FreeWinding( w );
+	}
+}
+
 int main( void ) {
+	AlternateSides();
 	FacetOwnership();
 	CopyOwnership();
 	PlaneAndBorderBudgets();
