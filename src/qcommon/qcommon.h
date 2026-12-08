@@ -971,6 +971,9 @@ void Z_Free( void *ptr );
 void Z_FreeTags( int tag );
 int Z_AvailableMemory( void );
 void *Z_TryTagMalloc( int size, int tag );
+// what Z_TryContentMalloc leaves of the main zone. A stock game uses about 2 MB of the Mac's 10
+#define ZONE_CONTENT_RESERVE    ( 2 * 1024 * 1024 )
+void *Z_TryContentMalloc( int size, int tag );
 void Z_LogHeap( void );
 
 void Hunk_Clear( void );

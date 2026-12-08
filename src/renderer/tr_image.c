@@ -2072,7 +2072,9 @@ qhandle_t RE_GetShaderFromModel( qhandle_t modelid, int surfnum, int withlightma
 					}
 				}
 				shd = R_FindShader( surf->shader->name, LIGHTMAP_NONE, mip );
-				shd->stages[0]->rgbGen = CGEN_LIGHTING_DIFFUSE; // (SA) new
+				if ( shd != tr.defaultShader && shd->stages[0] ) {
+					shd->stages[0]->rgbGen = CGEN_LIGHTING_DIFFUSE; // (SA) new
+				}
 			} else {
 				shd = surf->shader;
 			}
