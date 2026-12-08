@@ -55,9 +55,9 @@ c=s.index('static long FS_HashFileName'); d=s.index('\n}\n',c)+3
 e=s.index('static pack_t *FS_LoadZipFile('); f=s.index('\n}\n',e)+3
 def fn(sig):
     g=s.index(sig); return s[g:s.index('\n}\n',g)+3]
-g=s.index('#define MAX_PACK_INDEX_BYTES'); h=s.index('\n',g)+1
+g=s.index('#define MAX_PACK_INDEX_BYTES'); h=s.index('\n',s.index('#define MAX_ONE_PACK_INDEX_BYTES'))+1
 open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+s[g:h]+s[c:d]+s[e:f]+
-    fn('qboolean FS_FilenameCompare(')+fn('qboolean FS_idPak( char *pak, char *base ) {')+fn('static qboolean FS_RequiredPak('))
+    fn('qboolean FS_FilenameCompare(')+fn('qboolean FS_idPak( char *pak, char *base ) {')+fn('qboolean FS_RequiredPak('))
 Z
 "$CC" $FLAGS "-DZIP_INC=\"$OUT/zip.inc\"" tests/security/test_zip.c src/qcommon/unzip.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/zip"
 "$OUT/zip"
@@ -81,7 +81,7 @@ open(sys.argv[1],'w',encoding='latin-1').write('#line %d "src/qcommon/common.c"\
 F
 "$CC" $FLAGS "-DFINDMATCHES_INC=\"$OUT/findmatches.inc\"" tests/security/test_text.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/text"
 "$OUT/text"
-# files.c's empty-path listing and key file guards: its file needs the whole engine
+# files.c's listing, key file guards, pk3 loading order and download list: its file needs the whole engine
 python3 - "$OUT/fs_types.inc" "$OUT/fs_text.inc" <<'K'
 import re,sys
 s=open('src/qcommon/files.c',encoding='latin-1').read()
@@ -97,7 +97,9 @@ out=[fn('static fileHandle_t FS_HandleForFile( void ) {'),
      fn('static qboolean FS_CheckWriteIsNotKey( const char *filename, const char *function ) {',True),
      fn('void FS_Rename( const char *from, const char *to ) {'),
      fn('fileHandle_t FS_FOpenFileWrite( const char *filename ) {'),
-     fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {')]
+     fn('fileHandle_t FS_FOpenFileAppend( const char *filename ) {'),
+     fn('qboolean FS_FilenameCompare('), fn('qboolean FS_idPak( char *pak, char *base ) {'), fn('qboolean FS_RequiredPak('),
+     fn('int FS_PathCmp('), fn('static int QDECL paksort('), '#define MAX_PAKFILES 1024\n'+fn('static void FS_AddGameDirectory('), fn('qboolean FS_ComparePaks(')]
 e=s.index('#define MAX_FOUND_FILES'); out.append(s[e:s.index('\n}\n',s.index('char **FS_ListFilteredFiles('))+3])
 # FS_FOpenFileRead's two guards, as the real code has them: the read refusal and the existence probe
 r=fn('int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {')

@@ -73,6 +73,7 @@ void FS_FCloseFile( fileHandle_t f ) {}
 void FS_PureServerSetLoadedPaks( const char *a, const char *b ) {}
 void FS_PureServerSetReferencedPaks( const char *a, const char *b ) {}
 qboolean FS_VerifyOfficialPaks( void ) { return qtrue; }
+qboolean FS_RequiredPak( const char *pk3 ) { return !strcmp( pk3, "etmain/pak3.pk3" ); }
 fileHandle_t FS_SV_FOpenFileWrite( const char *n ) { opens++; return 1; }
 int FS_Write( const void *b, int n, fileHandle_t f ) { writes += n; return n; }
 void FS_SV_Rename( const char *from, const char *to ) {
@@ -223,6 +224,7 @@ static void test_begin_download_names( void ) {
 
 	CHECK( !CL_BeginDownload( "etmain/x.cfg", "etmain/x.pk3" ) );
 	CHECK( !CL_BeginDownload( "../x.pk3", "etmain/x.pk3" ) );
+	CHECK( !CL_BeginDownload( "etmain/pak3.pk3", "etmain/pak3.pk3x.pk3" ) );
 	memset( longName, 'a', sizeof( longName ) );
 	memcpy( longName, "etmain/", 7 );
 	strcpy( longName + sizeof( longName ) - 5, ".pk3" );
@@ -358,6 +360,14 @@ static void test_systeminfo_limits( void ) {
 	set_systeminfo( va( "\\lim_ok\\%s", text ) );
 	CL_SystemInfoChanged();
 	CHECK( !strcmp( Cvar_VariableString( "lim_ok" ), "1" ) );
+	/* nor one the player's config made, which the server may set too */
+	Cvar_Get( "lim_user", "1", CVAR_USER_CREATED );
+	set_systeminfo( va( "\\lim_user\\%s", text ) );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "lim_user" ), "1" ) );
+	set_systeminfo( "\\lim_user\\2" );
+	CL_SystemInfoChanged();
+	CHECK( !strcmp( Cvar_VariableString( "lim_user" ), "2" ) );
 	/* the engine's own may be as long as ever */
 	Cvar_Get( "sv_pakNames", "", CVAR_SYSTEMINFO | CVAR_ROM );
 	set_systeminfo( va( "\\sv_pakNames\\%s", text ) );
@@ -372,8 +382,7 @@ static void test_systeminfo_limits( void ) {
 		set_systeminfo( info );
 		CL_SystemInfoChanged();
 	}
-	CHECK( Cvar_CountFlags( CVAR_SERVER_CREATED ) <= 128 && Cvar_Flags( "q0" ) != -1 );
-	CHECK( Cvar_CountFlags( CVAR_SERVER_CREATED ) > made );
+	CHECK( made < 128 && Cvar_CountFlags( CVAR_SERVER_CREATED ) == 128 && Cvar_Flags( "q0" ) != -1 );
 	/* and those already made can still be set */
 	set_systeminfo( "\\q0\\2" );
 	CL_SystemInfoChanged();

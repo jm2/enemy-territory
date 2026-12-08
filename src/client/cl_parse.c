@@ -604,7 +604,7 @@ void CL_SystemInfoChanged( void ) {
 		// server may set it again, and CVAR_ROM until something registers it
 		flags = Cvar_Flags( key );
 		// enough of them, or long enough, would fill MAX_CVARS or the small zone, which is fatal
-		if ( flags == -1 || ( flags & CVAR_SERVER_CREATED ) ) {
+		if ( flags == -1 || ( flags & ( CVAR_SERVER_CREATED | CVAR_USER_CREATED ) ) ) {
 			if ( strlen( key ) >= MAX_CVAR_VALUE_STRING || strlen( value ) >= MAX_CVAR_VALUE_STRING ||
 				 ( flags == -1 && Cvar_CountFlags( CVAR_SERVER_CREATED ) >= MAX_SERVER_CVARS ) ) {
 				Com_DPrintf( S_COLOR_YELLOW "WARNING: too many or too long cvars from the server, ignoring %s\n", key );

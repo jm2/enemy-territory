@@ -267,6 +267,7 @@ static int fs_packFiles;                    // total number of files in packs
 static int fs_packIndexBytes;               // zone taken by the packs the game can do without
 // and the most it may be. The Mac's zone is 10 MB, and a stock game's use of it about 2
 #define MAX_PACK_INDEX_BYTES    ( 4 * 1024 * 1024 )
+#define MAX_ONE_PACK_INDEX_BYTES ( 1024 * 1024 )    // about 20,000 files
 
 static int fs_fakeChkSum;
 static int fs_checksumFeed;
@@ -2245,8 +2246,12 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean req
 	// a full zone ends the game, and would at every start while the file is there
 	if (!required) {
 		indexBytes = sizeof( pack_t ) + len + gi.number_entry * ( sizeof( fileInPack_t ) + sizeof( fileInPack_t * ) );
+		if (indexBytes > MAX_ONE_PACK_INDEX_BYTES) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: %s not loaded, it has too many files\n", basename );
+			goto invalid;
+		}
 		if (indexBytes > MAX_PACK_INDEX_BYTES - fs_packIndexBytes) {
-			Com_Printf( S_COLOR_YELLOW "WARNING: too many files in pk3s, %s not loaded\n", basename );
+			Com_Printf( S_COLOR_YELLOW "WARNING: %s not loaded, the pk3s before it have too many files\n", basename );
 			goto invalid;
 		}
 	}
@@ -2381,7 +2386,13 @@ static int FS_AddFileToList( char *name, char *list[MAX_FOUND_FILES], int nfiles
 			return nfiles;      // allready in list
 		}
 	}
-	list[nfiles] = CopyString( name );
+	// a pk3 can have enough names to fill the small zone, where CopyString would end the game
+	list[nfiles] = Z_TryContentMalloc( strlen( name ) + 1, TAG_GENERAL );
+	if ( !list[nfiles] ) {
+		Com_DPrintf( S_COLOR_YELLOW "WARNING: out of memory to list %s\n", name );
+		return nfiles;
+	}
+	strcpy( list[nfiles], name );
 	nfiles++;
 
 	return nfiles;
@@ -3017,15 +3028,15 @@ static int QDECL paksort( const void *a, const void *b ) {
 ================
 FS_RequiredPak
 
-id's paks and the linked-in mod's, which a server's pk3s must not keep out.
-No server can make the client download one of these names over them.
+id's paks and the linked-in mod's, which a server's pk3s must not keep out
+or replace
 ================
 */
-static qboolean FS_RequiredPak( const char *dir, const char *file ) {
+qboolean FS_RequiredPak( const char *pk3 ) {
 	char name[MAX_OSPATH];
 	int len;
 
-	Com_sprintf( name, sizeof( name ), "%s/%s", dir, file );
+	Q_strncpyz( name, pk3, sizeof( name ) );
 	len = strlen( name ) - 4;
 	if ( len < 0 || Q_stricmp( name + len, ".pk3" ) ) {
 		return qfalse;
@@ -3052,6 +3063,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 	int numfiles;
 	char            **pakfiles;
 	char            *sorted[MAX_PAKFILES];
+	int numsorted, required;
 // JPW NERVE
 	/*char			mpsppakfilestring[4];
 
@@ -3085,24 +3097,21 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 
 	pakfiles = Sys_ListFiles( pakfile, ".pk3", NULL, &numfiles, qfalse );
 
+	// the game's own first, so that no number of others keeps them out
+	numsorted = 0;
+	for ( required = 1 ; required >= 0 ; required-- ) {
+		for ( i = 0 ; i < numfiles && numsorted < MAX_PAKFILES ; i++ ) {
+			if ( FS_RequiredPak( va( "%s/%s", dir, pakfiles[i] ) ) == required ) {
+				sorted[numsorted++] = pakfiles[i];
+			}
+		}
+	}
+
 	// sort them so that later alphabetic matches override
 	// earlier ones.  This makes pak1.pk3 override pak0.pk3
-	if ( numfiles > MAX_PAKFILES ) {
-		numfiles = MAX_PAKFILES;
-	}
-	for ( i = 0 ; i < numfiles ; i++ ) {
-		sorted[i] = pakfiles[i];
-// JPW NERVE KLUDGE: sorry, temp mod mp_* to _p_* so "mp_pak*" gets alphabetically sorted before "pak*"
+	qsort( sorted, numsorted, sizeof( sorted[0] ), paksort );
 
-/*		if (!Q_strncmp(sorted[i],"mp_",3))
-			memcpy(sorted[i],"zz",2);	*/
-
-// jpw
-	}
-
-	qsort( sorted, numfiles, 4, paksort );
-
-	for ( i = 0 ; i < numfiles ; i++ ) {
+	for ( i = 0 ; i < numsorted ; i++ ) {
 /*		if (Q_strncmp(sorted[i],"sp_",3)) { // JPW NERVE -- exclude sp_*
 // JPW NERVE KLUDGE: fix filenames broken in mp/sp/pak sort above
 
@@ -3112,7 +3121,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 // jpw
 */
 		pakfile = FS_BuildOSPath( path, dir, sorted[i] );
-		if ( ( pak = FS_LoadZipFile( pakfile, sorted[i], FS_RequiredPak( dir, sorted[i] ) ) ) == 0 ) {
+		if ( ( pak = FS_LoadZipFile( pakfile, sorted[i], FS_RequiredPak( va( "%s/%s", dir, sorted[i] ) ) ) ) == 0 ) {
 			continue;
 		}
 		// store the game name for downloading
@@ -3256,6 +3265,7 @@ qboolean CL_WWWBadChecksum( const char *pakname );
 qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 	searchpath_t    *sp;
 	qboolean havepak, badchecksum;
+	char            *pair;
 	int i;
 
 	if ( !fs_numServerReferencedPaks ) {
@@ -3285,6 +3295,8 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 			// Don't got it
 
 			if ( dlstring ) {
+				pair = neededpaks + strlen( neededpaks );
+
 				// Remote name
 				Q_strcat( neededpaks, len, "@" );
 				Q_strcat( neededpaks, len, fs_serverReferencedPakNames[i] );
@@ -3303,6 +3315,12 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 				{
 					Q_strcat( neededpaks, len, fs_serverReferencedPakNames[i] );
 					Q_strcat( neededpaks, len, ".pk3" );
+				}
+
+				// cut short, it would be another name, pak0.pk3 for one
+				if ( strlen( neededpaks ) >= len - 1 ) {
+					*pair = 0;
+					break;
 				}
 			} else
 			{

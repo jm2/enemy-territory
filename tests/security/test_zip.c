@@ -106,26 +106,30 @@ static void FreePack( pack_t *pack ) {
 
 // pk3s with more files than the zone can index, as a server's download may be
 static void BigDirectories( void ) {
-	static const struct { const char *dir, *file; int required; } names[] = {
-		{ "etmain", "pak0.pk3", 1 }, { "etmain", "pak2.pk3", 1 }, { "etmain", "mp_bin.pk3", 1 }, { "legacy", "legacy_v2.86.2.pk3", 1 },
-		{ "etmain", "PAK0.PK3", 1 }, { "etmain", "pak0.evil.pk3", 0 }, { "etmain", "pak0", 0 }, { "legacy", "pak0.pk3", 0 },
-		{ "etmain", "legacy_v2.86.2.pk3", 0 }, { "legacy", "legacy_v2.86.2.0badf00d.pk3", 0 }, { "legacy", "legacy_v2.86.3.pk3", 0 }, { "a", "b", 0 } };
+	static const struct { const char *pk3; int required; } names[] = {
+		{ "etmain/pak0.pk3", 1 }, { "etmain/pak2.pk3", 1 }, { "etmain/mp_bin.pk3", 1 }, { "legacy/legacy_v2.86.2.pk3", 1 },
+		{ "etmain/PAK0.PK3", 1 }, { "etmain/pak0.evil.pk3", 0 }, { "etmain/pak0", 0 }, { "legacy/pak0.pk3", 0 },
+		{ "etmain/legacy_v2.86.2.pk3", 0 }, { "legacy/legacy_v2.86.2.0badf00d.pk3", 0 }, { "legacy/legacy_v2.86.3.pk3", 0 }, { "a/b", 0 }, { "", 0 } };
 	pack_t *packs[64], *pack;
 	int i, n;
 
 	for ( i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
-		if ( !FS_RequiredPak( names[i].dir, names[i].file ) != !names[i].required ) { fprintf( stderr, "FAIL: required pak %s/%s\n", names[i].dir, names[i].file ); exit( 1 ); }
+		if ( FS_RequiredPak( names[i].pk3 ) != names[i].required ) { fprintf( stderr, "FAIL: required pak %s\n", names[i].pk3 ); exit( 1 ); }
 	}
 	fs_packIndexBytes = biggest = 0;
 	PutDirectory( 65535, 100 );
 	if ( FS_LoadZipFile( path, "big.pk3", qfalse ) || biggest > MAX_PACK_INDEX_BYTES || fs_packIndexBytes ) { fprintf( stderr, "FAIL: big directory\n" ); exit( 1 ); }
+	// one pk3 may not take what all may
+	PutDirectory( 1536 * 1024 / ( sizeof( fileInPack_t ) + sizeof( void * ) + 101 ), 100 );
+	if ( FS_LoadZipFile( path, "big.pk3", qfalse ) || fs_packIndexBytes ) { fprintf( stderr, "FAIL: 1.5 MB directory\n" ); exit( 1 ); }
+	PutDirectory( 65535, 100 );
 	pack = FS_LoadZipFile( path, "pak0.pk3", qtrue );
 	if ( !pack || pack->numfiles != 65535 || fs_packIndexBytes ) { fprintf( stderr, "FAIL: required pak\n" ); exit( 1 ); }
 	FreePack( pack );
 
 	PutDirectory( 8000, 20 );
 	for ( n = 0; n < 64 && ( packs[n] = FS_LoadZipFile( path, "some.pk3", qfalse ) ) != NULL; n++ ) ;
-	if ( n < 8 || n == 64 || fs_packIndexBytes > MAX_PACK_INDEX_BYTES ) { fprintf( stderr, "FAIL: %d directories\n", n ); exit( 1 ); }
+	if ( n < 8 || n == 64 || fs_packIndexBytes > 4 << 20 || fs_packIndexBytes < 3 << 20 ) { fprintf( stderr, "FAIL: %d directories\n", n ); exit( 1 ); }
 	Put( zip_seed, zip_seed_len );
 	pack = FS_LoadZipFile( path, "small.pk3", qfalse );
 	if ( !pack ) { fprintf( stderr, "FAIL: a small pk3 fits after a big one did not\n" ); exit( 1 ); }

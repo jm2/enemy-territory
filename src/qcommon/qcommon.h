@@ -624,6 +624,7 @@ qboolean FS_CheckQPath( const char *qpath );
 qboolean FS_CheckGameDir( const char *dir );
 qboolean FS_CheckPakName( const char *name );
 qboolean FS_CheckDownloadName( const char *name );
+qboolean FS_RequiredPak( const char *pk3 );
 
 void    FS_InitFilesystem( void );
 void    FS_Shutdown( qboolean closemfp );
