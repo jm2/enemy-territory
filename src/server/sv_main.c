@@ -1166,6 +1166,8 @@ void SV_Frame( int msec ) {
 	// check timeouts
 	SV_CheckTimeouts();
 
+	SV_ApplyPendingUserinfo();
+
 	// send messages back to the clients
 	SV_SendClientMessages();
 

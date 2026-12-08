@@ -575,6 +575,7 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 
 	// nuke user info
 	SV_SetUserinfo( drop - svs.clients, "" );
+	drop->pendingUserinfo[0] = 0;
 
 	// if this was the last client on the server, send a heartbeat
 	// to the master so it is known the server is empty
@@ -1519,15 +1520,82 @@ void SV_UserinfoChanged( client_t *cl ) {
 
 /*
 ==================
-SV_UpdateUserinfo_f
+SV_ClientRateLimited
+
+A player may do something burst times at once, and once more every msec
 ==================
 */
-static void SV_UpdateUserinfo_f( client_t *cl ) {
-	Q_strncpyz( cl->userinfo, Cmd_Argv( 1 ), sizeof( cl->userinfo ) );
+static qboolean SV_ClientRateLimited( client_t *cl, clientRate_t *rate, int burst, int msec ) {
+	int passed;
+
+	if ( cl->netchan.remoteAddress.type == NA_LOOPBACK || cl->netchan.remoteAddress.type == NA_BOT ) {
+		return qfalse;
+	}
+
+	passed = ( svs.time - rate->time ) / msec;
+	if ( passed < 0 || passed >= rate->count ) {
+		rate->time = svs.time;
+		rate->count = 0;
+	} else {
+		rate->time += passed * msec;
+		rate->count -= passed;
+	}
+
+	if ( rate->count >= burst ) {
+		return qtrue;
+	}
+	rate->count++;
+	return qfalse;
+}
+
+#define USERINFO_BURST  5
+#define USERINFO_MSEC   1000
+
+/*
+==================
+SV_ApplyUserinfo
+==================
+*/
+static void SV_ApplyUserinfo( client_t *cl, const char *userinfo ) {
+	Q_strncpyz( cl->userinfo, userinfo, sizeof( cl->userinfo ) );
+	cl->pendingUserinfo[0] = 0;
 
 	SV_UserinfoChanged( cl );
 	// call prog code to allow overrides
 	VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
+}
+
+/*
+==================
+SV_ApplyPendingUserinfo
+
+Called every server frame
+==================
+*/
+void SV_ApplyPendingUserinfo( void ) {
+	int i;
+	client_t *cl;
+
+	for ( i = 0, cl = svs.clients ; i < sv_maxclients->integer ; i++, cl++ ) {
+		if ( cl->state >= CS_CONNECTED && cl->pendingUserinfo[0] &&
+			 !SV_ClientRateLimited( cl, &cl->userinfoRate, USERINFO_BURST, USERINFO_MSEC ) ) {
+			SV_ApplyUserinfo( cl, cl->pendingUserinfo );
+		}
+	}
+}
+
+/*
+==================
+SV_UpdateUserinfo_f
+==================
+*/
+static void SV_UpdateUserinfo_f( client_t *cl ) {
+	// every new name is a server command to every player
+	if ( SV_ClientRateLimited( cl, &cl->userinfoRate, USERINFO_BURST, USERINFO_MSEC ) ) {
+		Q_strncpyz( cl->pendingUserinfo, Cmd_Argv( 1 ), sizeof( cl->pendingUserinfo ) );
+		return;
+	}
+	SV_ApplyUserinfo( cl, Cmd_Argv( 1 ) );
 }
 
 typedef struct {

@@ -1,6 +1,7 @@
 /* What a hostile player can make a host do, with the real server files:
  * - messages queued behind a fragmented one are bounded, in order, and freed;
- * - so are a download's file and blocks, on a reconnect or at shutdown too.
+ * - so are a download's file and blocks, on a reconnect or at shutdown too;
+ * - one client's userinfo changes do not overflow the others.
  * Run under ASan and UBSan. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,7 +86,12 @@ static playerState_t playerState;
 playerState_t *SV_GameClientNum( int n ) { return &playerState; }
 
 static int packets, commands;
-void Sys_SendPacket( int length, const void *data, netadr_t to ) { packets++; }
+static char lastPacket[64];
+void Sys_SendPacket( int length, const void *data, netadr_t to ) {
+	packets++;
+	memset( lastPacket, 0, sizeof( lastPacket ) );
+	memcpy( lastPacket, data, length < 63 ? length : 63 );
+}
 
 static void ( *game )( int call, int client );
 int QDECL VM_Call( vm_t *vm, int callNum, ... ) {
@@ -293,6 +299,70 @@ static void Slots( void ) {
 	puts( "server flood: downloads and queues freed with their slot" );
 }
 
+static int renames;
+static void Rename( int call, int client ) {
+	if ( call == GAME_CLIENT_USERINFO_CHANGED ) {
+		renames++;
+		SV_SendServerCommand( NULL, "print \"%s renamed\n\"", svs.clients[client].name );
+	}
+}
+
+static qboolean Everyone( int state ) {
+	int i;
+	for ( i = 0; i < CLIENTS; i++ ) {
+		if ( svs.clients[i].state != state ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/* Every new name is a command to every player, dropped at 257 not acknowledged. */
+static void Userinfo( void ) {
+	client_t *cl = &svs.clients[1];
+	int i;
+
+	Reset();
+	game = Rename;
+	renames = 0;
+	for ( i = 0; i < 2; i++ ) {
+		Packet( cl, sv.serverId, 0, "userinfo \"\\name\\player%i\"", 150 );
+	}
+	CHECK( Everyone( CS_ACTIVE ) && renames == 5 );    /* before: all dropped */
+	CHECK( cl->lastClientCommand == 300 && !strcmp( cl->name, "player5" ) );
+	/* the newest is not lost */
+	SV_Frame( 900 );
+	CHECK( renames == 5 );
+	SV_Frame( 100 );
+	CHECK( renames == 6 && !strcmp( cl->name, "player150" ) && strstr( cl->userinfo, "\\player150" ) );
+	SV_Frame( 5000 );
+	CHECK( renames == 6 );
+
+	/* nor does it replace a newer one */
+	Packet( cl, sv.serverId, 0, "userinfo \"\\name\\old%i\"", 6 );
+	CHECK( renames == 11 && !strcmp( cl->name, "old5" ) );
+	svs.time += 2000;
+	Packet( cl, sv.serverId, 0, "userinfo \"\\name\\new\"", 1 );
+	SV_Frame( 5000 );
+	CHECK( renames == 12 && !strcmp( cl->name, "new" ) );
+
+	/* nor reach whoever has the slot next */
+	Packet( cl, sv.serverId, 0, "userinfo \"\\name\\gone%i\"", 10 );
+	SV_DropClient( cl, "left" );
+	cl->state = CS_ACTIVE;
+	renames = 0;
+	SV_Frame( 5000 );
+	CHECK( renames == 0 );
+
+	/* the host's own are not held */
+	Reset();
+	game = Rename;
+	cl->netchan.remoteAddress.type = NA_LOOPBACK;
+	Packet( cl, sv.serverId, 0, "userinfo \"\\name\\host%i\"", 20 );
+	CHECK( renames == 20 );
+	puts( "server flood: userinfo changes held to one a second" );
+}
+
 int main( void ) {
 	maxclients.integer = CLIENTS;
 	fps.integer = 20;
@@ -315,6 +385,7 @@ int main( void ) {
 	Start();
 	Queue();
 	Slots();
+	Userinfo();
 	puts( "server flood: all passed" );
 	return 0;
 }
