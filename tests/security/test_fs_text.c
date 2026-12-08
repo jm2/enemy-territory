@@ -3,7 +3,9 @@
  * FS_ComparePaks makes; and the key files
  * (etkey, rtcwkey) refused by name in any letter case to the read guard, the
  * existence probe, FS_FOpenFileWrite, FS_FOpenFileAppend and FS_Rename, while
- * other names still pass. HFS opens "ETKEY" as etkey. Run under ASan.
+ * other names still pass. HFS opens "ETKEY" as etkey. The same writes refuse a
+ * pk3, and FS_FOpenFileRead takes the files the game starts with from no pk3 but
+ * its own. Run under ASan.
  * An argument runs one case only. argv[2] is a scratch directory. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,6 +71,15 @@ static char **sysFiles;
 static int numSysFiles;
 char **Sys_ListFiles( const char *d, const char *e, char *f, int *n, qboolean w ) { *n = numSysFiles; return sysFiles; }
 void Sys_FreeFileList( char **list ) {}
+
+static int fs_filter_flag, fs_fakeChkSum;
+static cvar_t *fs_copyfiles = &debugVar, *fs_basepath = &homeVar, *fs_cdpath = &homeVar, *fs_buildpath = &homeVar, *fs_buildgame = &homeVar;
+char *FS_ShiftedStrStr( const char *string, const char *substring, int shift ) { return NULL; }
+unzFile unzReOpen( const char *path, unzFile file ) { return file; }
+int unzClose( unzFile file ) { return UNZ_OK; }
+int unzOpenCurrentFile( unzFile file ) { return UNZ_OK; }
+int unzSetCurrentFileInfoPosition( unzFile file, unsigned long pos ) { return UNZ_OK; }
+int FS_filelength( fileHandle_t f ) { fclose( fsh[f].handleFiles.file.o ); return 1; }
 
 #include FS_TEXT_INC
 
@@ -277,9 +288,110 @@ static void KeyWrite( void ) {
 	printf( "key write guard: passed\n" );
 }
 
+static void PakWrite( void ) {
+	static const char *paks[] = { "x.pk3", "legacy_v2.86.2.PK3", "sub/pak0.pk3" };
+	static searchpath_t none;
+	char p[MAX_OSPATH * 2];
+	fileHandle_t f;
+	FILE *o;
+	int i;
+
+	fs_searchpaths = &none;
+	snprintf( p, sizeof( p ), "%s/etmain/sub", home );
+	mkdir( p, 0755 );
+	for ( i = 0; i < N( paks ); i++ ) {
+		Check( !FS_FOpenFileWrite( paks[i] ) && !Exists( paks[i] ), "write to a pk3", paks[i] );
+		Check( !FS_FOpenFileAppend( paks[i] ) && !Exists( paks[i] ), "append to a pk3", paks[i] );
+	}
+	/* a path that is cut to a pk3's */
+	i = MAX_OSPATH - 1 - ( strlen( home ) + strlen( "/etmain/" ) );
+	memset( p, '/', i );
+	strcpy( p + i - 5, "y.pk3x" );
+	Check( !FS_FOpenFileWrite( p ) && !FS_FOpenFileAppend( p ) && !Exists( "y.pk3" ), "write to a cut path", p );
+	for ( i = 0; i < 2; i++ ) {
+		snprintf( p, sizeof( p ), "%s/etmain/%s", home, i ? "own.pk3" : "pk3.txt" );
+		o = fopen( p, "wb" );
+		fclose( o );
+	}
+	FS_Rename( "own.pk3", "gone.txt" );
+	FS_Rename( "pk3.txt", "new.pk3" );
+	Check( Exists( "own.pk3" ) && !Exists( "gone.txt" ) && Exists( "pk3.txt" ) && !Exists( "new.pk3" ), "rename of a pk3", "own.pk3" );
+	f = FS_FOpenFileWrite( "a.pk3.txt" );
+	Check( f > 0 && Exists( "a.pk3.txt" ), "ordinary write", "a.pk3.txt" );
+	fclose( fsh[f].handleFiles.file.o );
+	memset( &fsh[f], 0, sizeof( fsh[f] ) );
+	printf( "pk3 write guard: passed\n" );
+}
+
+/* the size says which of two pk3s a file came from */
+static int Open( const char *name ) {
+	fileHandle_t f;
+	int size = FS_FOpenFileRead( name, &f, qtrue );
+
+	memset( fsh, 0, sizeof( fsh ) );
+	return size;
+}
+
+static void Configs( void ) {
+	enum { OWN = 111, OTHER = 222, FOLDER = 1 };
+	static const char *local[] = {
+		"default.cfg", "language.cfg", "etconfig.cfg", "autoexec.cfg", "gameinfo.dat", "AutoExec.CFG", "/autoexec.cfg",
+		"profiles/defaultprofile.dat", "profiles/x/etconfig.cfg", "Profiles/x/profile.pid", "profiles\\x\\etconfig.cfg",
+	};
+	static const char *any[] = { "weapons/default.cfg", "models/weapons2/mp40/weapon.cfg", "autoexec_oasis.cfg", "default_left.cfg", "profiles.txt", "scripts/a.shader" };
+	static fileInPack_t files[2][2];
+	static unz_s zip[2];
+	static directory_t dir;
+	static struct { pack_t pak; fileInPack_t *hash[1]; } packs[2];
+	static searchpath_t dirPath = { NULL, NULL, &dir }, ownPath = { &dirPath }, otherPath = { &ownPath };
+	char name[MAX_QPATH], p[MAX_OSPATH * 2];
+	int i, k;
+	FILE *o;
+
+	for ( i = 0; i < 2; i++ ) {
+		packs[i].pak.hashSize = 1;
+		packs[i].pak.hashTable = packs[i].hash;
+		packs[i].hash[0] = files[i];
+		files[i][0].name = name;
+		packs[i].pak.handle = (unzFile)&zip[i];
+		packs[i].pak.required = !i;
+		zip[i].cur_file_info.uncompressed_size = i ? OTHER : OWN;
+	}
+	ownPath.pack = &packs[0].pak;
+	otherPath.pack = &packs[1].pak;
+	Q_strncpyz( dir.path, home, sizeof( dir.path ) );
+	strcpy( dir.gamedir, "etmain" );
+	com_fullyInitialized = qtrue;
+
+	for ( i = 0; i < N( local ); i++ ) {
+		Q_strncpyz( name, local[i] + ( local[i][0] == '/' ), sizeof( name ) );
+		fs_searchpaths = &otherPath;
+		Check( Open( local[i] ) == OWN && FS_FOpenFileRead( local[i], NULL, qfalse ) == ( local[i][0] != '/' ), "the game's own pk3", local[i] );
+		otherPath.next = &dirPath;
+		Check( Open( local[i] ) == -1 && !FS_FOpenFileRead( local[i], NULL, qfalse ), "another pk3 replaces a start file", local[i] );
+		otherPath.next = &ownPath;
+	}
+	for ( i = 0; i < N( any ); i++ ) {
+		Q_strncpyz( name, any[i], sizeof( name ) );
+		Check( Open( any[i] ) == OTHER && FS_FOpenFileRead( any[i], NULL, qfalse ), "any pk3", any[i] );
+	}
+	/* the player's own, past the pk3 that comes first */
+	snprintf( p, sizeof( p ), "%s/etmain/autoexec.cfg", home );
+	o = fopen( p, "wb" );
+	fclose( o );
+	strcpy( name, "autoexec.cfg" );
+	otherPath.next = &dirPath;
+	Check( Open( name ) == FOLDER && FS_FOpenFileRead( name, NULL, qfalse ), "the player's own", name );
+	otherPath.next = &ownPath;
+	fs_searchpaths = NULL;
+	com_fullyInitialized = qfalse;
+	printf( "start files: passed\n" );
+}
+
 int main( int argc, char **argv ) {
 	static const struct { const char *name; void ( *run )( void ); } cases[] = {
 		{ "list", ListEmpty }, { "listfull", ListFull }, { "paks", Paks }, { "needed", Needed }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
+		{ "pakwrite", PakWrite }, { "configs", Configs },
 	};
 	char p[MAX_OSPATH * 2];
 	int i;
