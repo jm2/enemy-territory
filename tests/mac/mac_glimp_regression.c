@@ -141,7 +141,11 @@ void QDECL Com_FlightRecord( const char *fmt, ... ) {
 void Debug_Breadcrumb( int color ) {
 }
 
-void Sys_ComeToFront( void ) {	/* mac_event_queue_regression.c covers it */
+static int		dspStarted;
+static int		comesToFront;
+void Sys_ComeToFront( void ) {	/* mac_event_queue_regression.c covers what it does */
+	Check( !dspStarted, "the game comes to the front before it takes the display" );
+	comesToFront++;
 }
 
 void Sys_SendKeyEvents( void ) {
@@ -556,7 +560,6 @@ static struct OpaqueDSpContextReference	dspModes[8];
 static int								dspModeCount;
 static DSpContextReference				dspHeld;	/* the reserved context */
 static unsigned long					dspHeldFrequency;	/* as asked of DSpContext_Reserve */
-static int								dspStarted;
 static int								dspConfirmSwitch;
 static int								dspNoDisplayID;
 static int								dspNoFrontBuffer;
@@ -1667,9 +1670,11 @@ static void TestFullscreenConfig( void ) {
 		currentCase = fullscreen ? "r_fullscreen 1" : "r_fullscreen 0";
 		ResetAll();
 		CvarSet( "r_fullscreen", fullscreen ? "1" : "0" );
+		comesToFront = 0;
 		Check( Init(), "GLimp_Init succeeds" );
 		CheckLive();
 		Check( pfChosen == 1, "the first mode is used" );
+		Check( comesToFront == fullscreen, "the game comes to the front exactly when it goes fullscreen" );
 		Check( r_fullscreen->integer == fullscreen && r_mode->integer == 4,
 			"GLimp_Init keeps the configured r_fullscreen and r_mode" );
 		Check( glConfig.isFullscreen == fullscreen, "the mode is fullscreen exactly when asked" );

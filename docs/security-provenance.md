@@ -171,7 +171,7 @@ that reply too.
 ## Quake III engine commits since the copy point
 
 Quake III's non-Mac commits after `72dfd69f`, the point `src/mac9` was first copied from, checked
-against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `ddafbb8e` (2026-12-06). The Mac layer itself is synced separately (to `ddafbb8e`).
+against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd69f..da2dd5f9 -- code ':!code/mac'`), and later through `bc1d12c8` (2026-12-07). The Mac layer itself is synced separately (to `bc1d12c8`).
 
 | Q3A | Here |
 | --- | --- |
@@ -213,3 +213,4 @@ against this tree on 2026-11-08, through `da2dd5f9` (`git log --no-merges 72dfd6
 | `3f762445` (#576) box queries on a fixed stack | Does not apply: it speeds up Q3A's walk back through parents. ET's walks use a stack of the map's own depth (ET #47) |
 | `9f697329` (#576) bot routing start times on the stack | Does not apply: no AAS file is read |
 | `0c59a5b0` (#577) `Cvar_Set_f`'s word joining | Already here (ET #51, which found it). Q3A's also keeps a value the old miscount dropped within about two bytes of the limit; ET leaves what fit before as it was |
+| `bb38df03`, `409a6d8a` (#581) the GCC flag that keeps loop bounds | Already here: Q3A took it from ET #54 |
