@@ -2,6 +2,7 @@
  * sv_client.c, sv_init.c and sv_main.c (SERVER_INC):
  * - configstring changes for a client still loading are marked, not queued,
  *   and sent once at their newest value when it enters the world (csUpdated);
+ * - text does not fill the command window of a client still loading;
  * - nextdl for a block the server has not read, or with no download, is ignored;
  * - donedl from a client in the world sends no gamestate, unless map_restart
  *   made it active while it was still downloading (gamestateOwed);
@@ -193,6 +194,51 @@ static void Configstrings( void ) {
 	SV_ClientEnterWorld( loading, &cmd );
 	CHECK( loading->reliableSequence == 0 );
 	puts( "server state: configstrings for a loading client deferred" );
+}
+
+/* Text, which the others can cause, takes half a loading client's window at most. */
+static void Text( void ) {
+	client_t *loading = &svs.clients[PRIMED], *active = &svs.clients[ACTIVE];
+	const char *text[] = { "print \"%i\n\"", "cpm \"%i\n\"", "cp \"%i\"", "chat \"%i\"", "tchat \"%i\"" };
+	char expected[32];
+	int i;
+
+	Reset();
+	for ( i = 1; i <= 1000; i++ ) {
+		SV_SendServerCommand( i & 1 ? NULL : loading, text[i % 5], i );
+		active->reliableAcknowledge = active->reliableSequence;
+	}
+	CHECK( loading->state == CS_PRIMED && loading->reliableSequence == MAX_RELIABLE_COMMANDS / 2 );    /* before: dropped */
+	for ( i = 1; i <= MAX_RELIABLE_COMMANDS / 2; i++ ) {
+		Com_sprintf( expected, sizeof( expected ), text[i % 5], i );
+		CHECK( !strcmp( Cmd( loading, i ), expected ) );
+	}
+	CHECK( active->reliableSequence == 500 );
+
+	/* it still gets what it needs, and a name is no command */
+	SV_SendServerCommand( NULL, "map_restart\n" );
+	SV_SendServerCommand( NULL, "cs 0 \"print \"\n" );
+	SV_SendServerCommand( NULL, "printf" );
+	SV_SendServerCommand( loading, "disconnect \"kicked\"\n" );
+	CHECK( loading->reliableSequence == MAX_RELIABLE_COMMANDS / 2 + 4 );
+	CHECK( !strcmp( Cmd( loading, loading->reliableSequence ), "disconnect \"kicked\"\n" ) );
+
+	/* and text again once it acknowledges, or is in the world */
+	loading->reliableAcknowledge = 10;
+	SV_SendServerCommand( NULL, "print \"x\"" );
+	CHECK( loading->reliableSequence == MAX_RELIABLE_COMMANDS / 2 + 5 );
+	loading->reliableAcknowledge = 0;
+	loading->state = CS_ACTIVE;
+	SV_SendServerCommand( NULL, "print \"x\"" );
+	CHECK( loading->reliableSequence == MAX_RELIABLE_COMMANDS / 2 + 6 );
+
+	/* a client that plays and does not acknowledge is still dropped */
+	Reset();
+	for ( i = 0; i < 300; i++ ) {
+		SV_SendServerCommand( active, "print \"x\"" );
+	}
+	CHECK( active->state == CS_ZOMBIE );
+	puts( "server state: text for a loading client bounded" );
 }
 
 static void Nextdl( client_t *cl, int block ) {
@@ -509,6 +555,7 @@ int main( void ) {
 	com_sv_running = &svRunning;
 	svs.clients = calloc( CLIENTS, sizeof( client_t ) );
 	Configstrings();
+	Text();
 	Download();
 	Donedl();
 	Names();

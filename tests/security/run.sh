@@ -125,7 +125,7 @@ def fn(path,sigs):
     for sig in sigs:
         a=s.index('\n'+sig)+1; out+=s[a:s.index('\n}\n',a)+3]
     return out
-inc=fn('src/server/sv_main.c',['char    *SV_ExpandNewlines( char *in ) {','void SV_AddServerCommand( client_t *client, const char *cmd ) {',
+inc=fn('src/server/sv_main.c',['char    *SV_ExpandNewlines( char *in ) {','static qboolean SV_IsTextCommand( const char *cmd ) {','void SV_AddServerCommand( client_t *client, const char *cmd ) {',
     'void QDECL SV_SendServerCommand( client_t *cl, const char *fmt, ... ) {'])
 inc+=fn('src/server/sv_init.c',['void SV_SetConfigstring( int index, const char *val ) {','static void SV_SendConfigstring( client_t *client, int index ) {',
     'void SV_UpdateConfigStrings( void ) {','void SV_UpdateClientConfigstrings( client_t *client ) {','void SV_SetUserinfo( int index, const char *val ) {'])

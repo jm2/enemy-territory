@@ -91,6 +91,7 @@ it, and what has not been done. A cross-build proves only that code compiles.
 | Host server: a client that reconnected mid-download, every 3 seconds if it liked, leaked its file handle (the 64th ends the host's game), 16 KB of blocks and its message queue. So did the host's shutdown | Q3A `57ba4345`, `0ef2693e` | `test_server_flood.c`, `Slots` |
 | Host server: every new name sends every player a command, so one packet of 257 `userinfo` overflowed all of them, the host's own client too, and ended the game. Five at once, then one a second; the newest is kept and applied when its turn comes. The host is exempt | Q3A `830efd00`, `92c7ca6c`. ETL's `sv_userInfoFloodProtect` (`25b5628c9`, `f5258c7da`) waits 5 s and tells the player | `test_server_flood.c`, `Userinfo` |
 | Host server: `sv_floodProtect` does nothing on a listen server, and `legacy` limits only some of its commands, so a player could flood another with the rest (`fireteam` invites, for one) until it was dropped, or try rcon passwords with `rconAuth` without end. Now 20 commands to the game at once and 20 a second, after which they are ignored. The host and bots are exempt, and a download's own commands do not count | Local. Q3A `fdb285cb` and `e7cf3441` turn on `sv_floodProtect`, one a second, which ET's menus exceed | `test_server_flood.c`, `Commands`; a player sending ten a second loses none |
+| Host server: text for everyone (`print`, `cp`, `cpm`, chat) also went to clients still loading, which acknowledge nothing, so enough of it dropped them. It now fills at most half their window; every other command is kept | Local | `test_server_state.c`, `Text` |
 | botlib preprocessor: `##` pasting and `#` stringizing past a 1024-byte token, a quoteless string pasted, failed expansions leaking their argument and output chains | Q3A `08460fb3` | `tests/security/test_botlib_precomp.c` (cases `token pasting`, `stringizing`) under ASan and UBSan, with the real `l_precomp.c` and `l_script.c`. Master overflows the heap token; an oversized stringize left the string unterminated for the trap's copy into `pc_token_t` |
 | botlib preprocessor: source names longer than their buffers (a `CS_CHARACTERS` configstring reaches `trap_PC_LoadSource`), opened as a 63-character prefix and copied unbounded into `script_t`, `source_t` and the module's `MAX_QPATH` buffer | Q3A `2529faef`, `8e046f1f`; ETL `cfb768df5`. Names of `MAX_QPATH` or more are refused | `long source and include names`: master overflows the stack buffer of `PC_SourceFileAndLine` |
 | botlib preprocessor: adjacent strings joined by one recursion per string, macro calls nested in macro arguments recursing without limit (ET-only code in `PC_ReadDefineParms`, now 32 deep), macro cycles hanging, include depth and fan-out (every load counts, so repeated recursive includes stop at 256), expression operands, nested conditionals, `#if defined` at the end of a line, leaked expression operands | Q3A `06180353`, `fa39407b`, `f9f73568`, the cleanup half of `10dbe1de`; the argument depth is local | Same test, 25 cases, on ET's real zone allocator and botlib's `l_memory.c` in a 10 MB zone of which a map holds 2 MB: master fails 22 by stack overflow on a 1 MiB stack, hang, NULL read, fatal allocation or no refusal. Every `.menu`, `.txt`, `.char`, `.weap`, `.script` and other preprocessor-read file in the four pk3s (280 etmain, 719 with legacy's globals) gives the same tokens, diagnostics and names as master, also with the 8 MiB zone model, by `~/et-data/evidence/botlib-precomp/retail_check.sh` |
@@ -111,10 +112,11 @@ it, and what has not been done. A cross-build proves only that code compiles.
 
 ## Not done
 
-- `sv_userInfoFloodProtect` (`f5258c7d`) and the other server-side ETL fixes matter only for a
-  listen server and are not ported, beyond the four host server rows above. Broadcast commands
-  (chat, prints) still reach a `CS_PRIMED` client and count toward its command overflow.
-  An ACTIVE client on a pure server that sends usercmds with no `cp` is dropped, as in ETL, so
+- Hosting: one address can take every free slot (ETL's `sv_ipMaxClients`, off by default
+  there, since players can share an address), and an idle client holds its slot for `sv_timeout`,
+  240 seconds. `sv_privateClients` and `sv_privatePassword` keep slots for friends. Each client's
+  limits are its own, so a dozen hostile ones together can still overflow another's commands.
+- An ACTIVE client on a pure server that sends usercmds with no `cp` is dropped, as in ETL, so
   switching `sv_pure` from 0 to 1 mid-game without a map change kicks every player; change it
   with the map.
 - Every loader of server pk3 content now has its array bounds checked, but not all of Q3A's
