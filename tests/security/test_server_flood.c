@@ -1,7 +1,7 @@
 /* What a hostile player can make a host do, with the real server files:
  * - messages queued behind a fragmented one are bounded, in order, and freed;
  * - so are a download's file and blocks, on a reconnect or at shutdown too;
- * - one client's userinfo changes do not overflow the others.
+ * - one client's userinfo changes, or commands to the game, do not overflow the others.
  * Run under ASan and UBSan. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -363,6 +363,59 @@ static void Userinfo( void ) {
 	puts( "server flood: userinfo changes held to one a second" );
 }
 
+static void Broadcast( int call, int client ) {
+	if ( call == GAME_CLIENT_COMMAND ) {
+		commands++;
+		SV_SendServerCommand( NULL, "print \"%s\n\"", Cmd_Argv( 0 ) );
+	}
+}
+
+/* So is a command to the game that it answers with a message to everyone. */
+static void Commands( void ) {
+	client_t *cl = &svs.clients[1];
+	int i, state;
+
+	for ( state = CS_PRIMED; state <= CS_ACTIVE; state++ ) {
+		Reset();
+		game = Broadcast;
+		cl->state = state;
+		Packet( cl, sv.serverId, 0, "vote yes", 300 );
+		CHECK( cl->state == state && svs.clients[0].state == CS_ACTIVE && commands == 20 );    /* before: all dropped */
+		CHECK( cl->lastClientCommand == 300 );
+	}
+	svs.time += 200;
+	Packet( cl, sv.serverId, 0, "vote yes", 100 );
+	CHECK( commands == 24 );
+	svs.time += 2000;
+	Packet( cl, sv.serverId, 0, "vote yes", 100 );
+	CHECK( commands == 44 );
+
+	/* a busy player is never held: menus that send ten at once, then ten a second */
+	Reset();
+	game = CountCommands;
+	for ( i = 0; i < 600; i++ ) {
+		svs.time += 100;
+		Packet( cl, sv.serverId, 0, "say hello", i % 50 ? 1 : 10 );
+	}
+	CHECK( commands == 600 + 12 * 9 );
+
+	/* a download's own commands do not count */
+	Reset();
+	game = CountCommands;
+	cl->state = CS_CONNECTED;
+	Packet( cl, sv.serverId, 0, "nextdl %i", 300 );
+	Packet( cl, sv.serverId, 0, "say hello", 1 );
+	CHECK( commands == 1 );
+
+	/* nor do the host's */
+	Reset();
+	game = CountCommands;
+	cl->netchan.remoteAddress.type = NA_LOOPBACK;
+	Packet( cl, sv.serverId, 0, "say hello", 100 );
+	CHECK( commands == 100 );
+	puts( "server flood: commands to the game held to 20 a second" );
+}
+
 int main( void ) {
 	maxclients.integer = CLIENTS;
 	fps.integer = 20;
@@ -386,6 +439,7 @@ int main( void ) {
 	Queue();
 	Slots();
 	Userinfo();
+	Commands();
 	puts( "server flood: all passed" );
 	return 0;
 }

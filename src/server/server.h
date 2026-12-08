@@ -160,6 +160,7 @@ typedef struct client_s {
 	char userinfo[MAX_INFO_STRING];                 // name, etc
 	char pendingUserinfo[MAX_INFO_STRING];          // the newest, if it came too soon
 	clientRate_t userinfoRate;
+	clientRate_t commandRate;                       // commands for the game
 
 	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
 	int reliableSequence;                   // last added reliable message, not necesarily sent or acknowledged yet

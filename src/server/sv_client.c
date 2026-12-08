@@ -1551,6 +1551,10 @@ static qboolean SV_ClientRateLimited( client_t *cl, clientRate_t *rate, int burs
 #define USERINFO_BURST  5
 #define USERINFO_MSEC   1000
 
+// more than menus, binds and the scoreboard send
+#define COMMAND_BURST   20
+#define COMMAND_MSEC    50
+
 /*
 ==================
 SV_ApplyUserinfo
@@ -1646,6 +1650,11 @@ void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK, qb
 	if ( clientOK ) {
 		// pass unknown strings to the game
 		if ( !u->name && sv.state == SS_GAME ) {
+			// sv_floodProtect does nothing on a listen server
+			if ( SV_ClientRateLimited( cl, &cl->commandRate, COMMAND_BURST, COMMAND_MSEC ) ) {
+				Com_DPrintf( "client text ignored for %s: %s\n", cl->name, Cmd_Argv( 0 ) );
+				return;
+			}
 			VM_Call( gvm, GAME_CLIENT_COMMAND, cl - svs.clients );
 		}
 	} else if ( !bProcessed )     {
