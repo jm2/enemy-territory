@@ -89,8 +89,8 @@ void Sys_QueEvent( int time, sysEventType_t type, int value, int value2, int ptr
     int next = (eventHead + 1) % MAX_MAC_EVENTS;
 
     // A dedicated server's keys are typed at its console (Sys_ConsoleEvent).
-    // Its binds must not run: there is no client to take "-back", so the game
-    // would say it to every player.
+    // Its binds must not run: there is no client to take "-back", so it would
+    // go to the game, which in Quake III says it to every player.
     if ( com_dedicated && com_dedicated->integer
         && ( type == SE_KEY || type == SE_CHAR || type == SE_MOUSE ) ) {
         return;

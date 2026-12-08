@@ -530,6 +530,7 @@ static void CheckGetKeysAfterToolbox( void ) {
 
 int main( int argc, char **argv ) {
 	int		result;
+	char	line[600];
 	char	longLine[1200];
 	char	longFile[1200];
 
@@ -606,6 +607,23 @@ int main( int argc, char **argv ) {
 	Sys_Print( "engine: mid-game\n" );
 	Check( strstr( windowText, "engine: mid-game\n" ) != NULL, "engine output reaches the window" );
 	Check( currentPort == &gamePort, "writing to the console window keeps the current port" );
+	/* Retro68's console does not check escape sequences, and a server prints
+	 * what strangers send it: only Delete's cursor left gets through */
+	windowText[0] = '\0';
+	Sys_Print( "a\033[30000Bb\033[zc\033]0;t\007d\033\033[De\033[1Df\033[\n" );
+	Check( !strcmp( windowText, "a[30000Bb[zc]0;t\007d\033[De[1Df[\n" ), "only the cursor left reaches the window" );
+	windowText[0] = '\0';
+	ConsoleWrite( 2, "\033" );
+	ConsoleWrite( 2, "[z" );
+	Check( !strcmp( windowText, "[z" ), "nor an escape split between writes" );
+	memset( line, 'x', sizeof( line ) - 1 );
+	line[sizeof( line ) - 1] = '\0';
+	line[255] = '\033';
+	line[256] = 'y';
+	windowText[0] = '\0';
+	Sys_Print( line );
+	Check( strlen( windowText ) == sizeof( line ) - 2 && !strncmp( windowText, line, 255 )
+		&& !strcmp( windowText + 255, line + 256 ), "a long line keeps the rest" );
 	/* #19: DoUpdate redraws the console window, and only that window */
 	Sys_ConsoleDraw( &gamePort );
 	Check( windowDraws == 0, "an update of the game window does not draw the console" );

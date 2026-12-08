@@ -58,6 +58,30 @@ extern "C" void Sys_ConsoleDraw( GrafPtr window ) {
 	Console::currentInstance->Draw();
 }
 
+// Retro68's console obeys ANSI escape sequences without checking them: an
+// unknown letter ends the program, and a cursor moved off the window writes
+// outside its buffer.  What is printed includes what anyone sends a server, so
+// the only sequence let through is the cursor left that Sys_ConsoleEvent's
+// Delete prints.
+static void Sys_ConsoleWrite( const char *s, size_t count ) {
+	char	out[256];
+	size_t	i, n;
+
+	for ( i = n = 0 ; i < count ; i++ ) {
+		if ( s[i] == '\033' && ( count - i < 3 || s[i + 1] != '[' || s[i + 2] != 'D' ) ) {
+			continue;
+		}
+		out[n++] = s[i];
+		if ( n == sizeof( out ) ) {
+			Console::currentInstance->write( out, n );
+			n = 0;
+		}
+	}
+	if ( n ) {
+		Console::currentInstance->write( out, n );
+	}
+}
+
 // Each write is gated, not just the first: once viewlog 0 hides the console,
 // the window (which cannot be closed, like retail's SIOUX) stops receiving
 // stdout, as retail's Sys_Print stopped printing.
@@ -79,7 +103,7 @@ extern "C" ssize_t _consolewrite( int fd, const void *buf, size_t count ) {
 	}
 	GetPort( &save );
 	SetPort( consoleWindow );
-	Console::currentInstance->write( (const char *)buf, count );
+	Sys_ConsoleWrite( (const char *)buf, count );
 	SetPort( save );
 	return count;
 }
