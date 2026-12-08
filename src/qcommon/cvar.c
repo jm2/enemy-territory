@@ -124,6 +124,23 @@ int Cvar_Flags( const char *var_name ) {
 
 /*
 ============
+Cvar_CountFlags
+============
+*/
+int Cvar_CountFlags( int flags ) {
+	cvar_t  *var;
+	int count = 0;
+
+	for ( var = cvar_vars ; var ; var = var->next ) {
+		if ( var->flags & flags ) {
+			count++;
+		}
+	}
+	return count;
+}
+
+/*
+============
 Cvar_VariableValue
 ============
 */
