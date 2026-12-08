@@ -308,6 +308,21 @@ static void B_SquashedPatch( void ) {
 	}
 }
 
+static void HugePatch( void ) {
+	// finite coordinates whose triangles have no finite plane
+	unsigned int v;
+	int i, j;
+	PatchGrid( 3, 3, 0, 0 );
+	for ( j = 0; j < 3; j++ ) {
+		for ( i = 0; i < 3; i++ ) {
+			v = LumpOfs( LUMP_DRAWVERTS ) + ( 21 + j * 3 + i ) * sizeof( drawVert_t );
+			Float( v, ( i + j * 0.5f ) * 1e30f );
+			Float( v + 4, ( j - i * 0.5f ) * 1e30f );
+			Float( v + 8, ( i + j * 2 + i * j ) * 1e30f );
+		}
+	}
+}
+
 static void FacetsPastMax( void ) { PatchGrid( 31, 31, 2, 32 ); }
 static void PlanesPastMax( void ) { PatchGrid( 31, 31, 3, 128 ); }
 
@@ -503,6 +518,7 @@ static const budgetCase_t budgetCases[] = {
 	{ "hunk budget: 15x15 bumpy patch", B_BumpyPatch, NULL },
 	{ "patch segment on a line, as in ET 2.60", B_SquashedPatch, NULL },
 	{ "kept builds: stacked patches", B_StackedPatches, NULL },
+	{ "patch with no finite planes", HugePatch, "unresolvable collision patch plane" },
 	{ "31x31 patch past MAX_FACETS", FacetsPastMax, "MAX_FACETS" },
 	{ "31x31 patch past MAX_PATCH_PLANES", PlanesPastMax, "MAX_PATCH_PLANES" },
 };
