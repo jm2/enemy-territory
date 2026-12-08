@@ -320,6 +320,8 @@ static void PakWrite( void ) {
 	remove( p );
 	FS_Rename( "pk3.txt", cut );
 	Check( Exists( "pk3.txt" ) && !Exists( "y.pk3" ), "rename to a cut path", "y.pk3" );
+	FS_Rename( "../etmain/pk3.txt", "down.txt" );
+	Check( Exists( "pk3.txt" ) && !Exists( "down.txt" ), "rename from a bad path", "../etmain/pk3.txt" );
 	FS_Rename( "pk3.txt", "../up.txt" );
 	FS_Rename( "pk3.txt", "new.pk3/" );
 	Check( Exists( "pk3.txt" ) && !Exists( "../up.txt" ), "rename to a bad path", "../up.txt" );

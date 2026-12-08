@@ -4011,7 +4011,9 @@ static void BuildShaderChecksumLookup( void ) {
 				shaderStringPointer_t *newStrPtr;
 
 				if ( numShaderStringPointers >= MAX_SHADER_STRING_POINTERS ) {
-					ri.Error( ERR_DROP, "MAX_SHADER_STRING_POINTERS exceeded, too many shaders" );
+					// not an error, which would end every start: the game's own come first
+					ri.Printf( PRINT_WARNING, "WARNING: too many shaders, the rest are left out\n" );
+					return;
 				}
 
 				newStrPtr = &shaderStringPointerList[numShaderStringPointers++]; //ri.Hunk_Alloc( sizeof( shaderStringPointer_t ), h_low );

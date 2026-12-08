@@ -617,6 +617,18 @@ static void Unreadable( void ) {
 	Load( files, 7, 1 );
 	Check( s_numShaderFiles == 3, "the files that load are kept" );
 	Check( FindShaderInShaderText( "test/a" ) && FindShaderInShaderText( "test/z" ), "shaders around a bad file" );
+	{
+		/* listed first, so indexed after the game's own */
+		memFile_t many[] = { { "many.shader", big }, files[0] };
+		int i;
+
+		for ( i = 0; i + 6 <= (int)sizeof( big ); i += 6 ) {
+			memcpy( big + i, i ? "a\n{\n}\n" : "b\n{\n}\n", 6 );
+		}
+		big[sizeof( big ) - 2] = 0;
+		Load( many, 2, 1 );
+		Check( FindShaderInShaderText( "test/a" ) && FindShaderInShaderText( "b" ), "too many shaders" );
+	}
 	Load( files + 1, 2, 1 );
 	Check( s_numShaderFiles == 0 && !FindShaderInShaderText( "test/a" ), "no file loads" );
 }
