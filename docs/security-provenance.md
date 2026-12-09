@@ -144,9 +144,10 @@ it, and what has not been done. A cross-build proves only that code compiles.
   once (simulated only).
 - A server whose pk3s take up the 4 MB of index keeps other servers' from loading, until the
   player deletes them.
-- The game's own pk3s still index with `Z_Malloc`, in name order with the rest, so at a
-  filesystem restart a short zone can still end the game when other pk3s that sort before them
-  (`adlernest.pk3` before `pak0.pk3`) took its large blocks. A pk3 left out at a restart, as the
+- The game's own pk3s still index with `Z_Malloc`, in load order with the rest: folder by
+  folder (`etmain` before `legacy`) and by name within one. So at a filesystem restart a short
+  zone can still end the game when pk3s indexed before them (any in `etmain` before the mod's,
+  `adlernest.pk3` before `pak0.pk3`) took its large blocks. A pk3 left out at a restart, if the
   server still needs it, is downloaded again under its checksum name, and both copies stay
   until the player deletes one.
 - A downloaded pk3 can still spoil the game at every start, until the player deletes it: it can
