@@ -7,7 +7,9 @@
 #   -fwrapv: signed overflow wraps (id's code assumes it; an LCG miscompiled without it there)
 #   -fno-delete-null-pointer-checks: low memory is mapped on Mac OS 9, so a NULL
 #       dereference carries on and a later NULL check still has to run
-#   -ffp-contract=off: no fused multiply-add, so Pmove matches x86 peers and servers
+#   -ffp-contract=off: no fused multiply-add, so Pmove matches x86 peers and servers. The
+#       renderer's files are the exception: nothing they compute has to match a peer bit for
+#       bit (EtMac.cmake).
 #   -fno-aggressive-loop-optimizations: GCC otherwise takes it that a loop never indexes past its
 #       array, and drops a bound tested after the index. That crashed map changes (R_RegisterShaderImages)
 #   -fno-strict-aliasing: the engine and mods have it already; this reaches the splines

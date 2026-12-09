@@ -19,7 +19,9 @@ works too, with `tools/Retro68-src/Console` and
 
 `-fwrapv -fno-delete-null-pointer-checks -ffp-contract=off` go with any `-O`, as in Quake III's
 port: id's code assumes wrapping overflow, low memory is mapped on Mac OS 9 so NULL checks must
-stay, and no fused multiply-add keeps movement matching x86 servers. ET adds
+stay, and no fused multiply-add keeps movement matching x86 servers. The renderer is built with
+`-ffp-contract=fast` instead, as in Quake III's port, since nothing it computes has to match a
+peer bit for bit (see `cmake/EtMac.cmake`). ET adds
 `-fno-aggressive-loop-optimizations`, after GCC dropped a loop's bound that id tested just after
 the array it guards, which crashed map changes. build_mac.sh sets
 `ET_OPT` on every run, `-O0` with `--bringup` and `-O2` without, so the CMake cache never keeps
