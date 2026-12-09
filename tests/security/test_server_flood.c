@@ -1,6 +1,7 @@
 /* What a hostile player can make a host do, with the real server files:
  * - messages queued behind a fragmented one are bounded, in order, and freed;
  * - so are a download's file and blocks, on a reconnect or at shutdown too;
+ * - what waits for a client is sent before a map change or shutdown;
  * - refused connects are not answered without end, whoever they claim to be from;
  * - one client's userinfo changes, or commands to the game, do not overflow the others.
  * Run under ASan and UBSan. */
@@ -183,6 +184,13 @@ static void Packet( client_t *cl, int serverId, int messageAcknowledge, const ch
 	SV_ExecuteClientMessage( cl, &msg );
 }
 
+/* The sequence number of the last packet to an address, fragment bit and all. */
+static int LastSequence( void ) {
+	int sequence;
+	memcpy( &sequence, lastPacket, sizeof( sequence ) );
+	return LittleLong( sequence );
+}
+
 static int Queued( client_t *cl ) {
 	netchan_buffer_t *b;
 	int n = 0;
@@ -202,6 +210,7 @@ static void CountCommands( int call, int client ) {
 
 /* Every gamestate behind an unsent one waits in the zone, where running out is fatal. */
 static void Queue( void ) {
+	static byte large[3 * FRAGMENT_SIZE];
 	client_t *cl = &svs.clients[1];
 	int i;
 
@@ -251,19 +260,65 @@ static void Queue( void ) {
 	CHECK( cl->state == CS_ZOMBIE && zoneBlocks == 0 );
 	zoneFull = 0;
 
-	/* an ordinary client: a gamestate behind a fragmented one, then the two
-	   messages of a map change, all sent in the end */
+	/* a client in the game with a large message under way: the map change's two
+	   snapshots go after it, whole, before the server goes on */
+	Reset();
+	svs.clients[2].state = svs.clients[3].state = CS_FREE;    /* so its packets are the last */
+	Netchan_Transmit( &cl->netchan, 3 * FRAGMENT_SIZE, large );
+	CHECK( cl->netchan.unsentFragments );
+	SV_FinalCommand( "spawnserver", qfalse );
+	CHECK( cl->state == CS_ACTIVE && !cl->netchan.unsentFragments && !cl->netchan_start_queue );    /* before: 2 queued */
+	CHECK( cl->netchan.outgoingSequence == 4 && LastSequence() == 3 && zoneBlocks == 0 );
+
+	/* a loading client: a gamestate behind a fragmented one, then the map
+	   change's two messages, all sent before the server goes on, in order (it
+	   acts on their commands only once it is in the game) */
 	Reset();
 	cl->state = CS_CONNECTED;
+	svs.clients[2].state = svs.clients[3].state = CS_FREE;
 	SV_SendClientGameState( cl );
 	SV_SendClientGameState( cl );
 	CHECK( cl->netchan.unsentFragments && Queued( cl ) == 1 );
 	SV_FinalCommand( "spawnserver", qfalse );
-	CHECK( cl->state == CS_PRIMED && Queued( cl ) == 3 );
+	CHECK( cl->state == CS_PRIMED && !cl->netchan.unsentFragments && !cl->netchan_start_queue );    /* before: 3 queued */
+	CHECK( cl->netchan.outgoingSequence == 5 && LastSequence() == 4 && zoneBlocks == 0 );
+
+	/* nor is a client with a full queue dropped by the map change */
+	Reset();
+	cl->state = CS_CONNECTED;
+	for ( i = 0; i < 5; i++ ) {
+		SV_SendClientGameState( cl );
+	}
+	CHECK( Queued( cl ) == 4 );
+	SV_FinalCommand( "spawnserver", qfalse );
+	CHECK( cl->state == CS_PRIMED && !cl->netchan.unsentFragments && !cl->netchan_start_queue && zoneBlocks == 0 );    /* before: dropped */
+
+	/* final messages large enough to go in fragments themselves go in full too */
+	Reset();
+	cl->state = CS_CONNECTED;
+	for ( i = 0; i < 4; i++ ) {
+		SV_SendServerCommand( cl, "print \"%0900i\"", i );
+	}
+	SV_FinalCommand( "spawnserver", qfalse );
+	CHECK( !cl->netchan.unsentFragments && !cl->netchan_start_queue && cl->netchan.outgoingSequence == 3 );    /* before: fragments left */
+
+	/* a local client is left to its frames: its loopback holds 16 packets */
+	Reset();
+	cl->netchan.remoteAddress.type = NA_LOOPBACK;
+	cl->state = CS_CONNECTED;
+	SV_SendClientGameState( cl );
+	SV_SendClientGameState( cl );
+	SV_FinalCommand( "spawnserver", qfalse );
+	CHECK( cl->state == CS_PRIMED && cl->netchan.unsentFragments && Queued( cl ) == 3 );
 	for ( i = 0; i < 100 && cl->netchan.unsentFragments; i++ ) {
 		SV_Netchan_TransmitNextFragment( cl );
 	}
 	CHECK( i < 100 && !cl->netchan_start_queue && cl->netchan.outgoingSequence == 5 && zoneBlocks == 0 );
+
+	/* with no message under way, nothing is sent and no sequence number used */
+	Reset();
+	SV_Netchan_TransmitNextFragment( cl );
+	CHECK( packets == 0 && cl->netchan.outgoingSequence == 1 );    /* before: an empty fragment, and 2 */
 
 	/* queueing sends a fragment: when that is the last one the queue is next,
 	   or it would wait behind every later message */
