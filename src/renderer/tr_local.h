@@ -1905,6 +1905,10 @@ void    RB_CalcColorFromOneMinusEntity( unsigned char *dstColors );
 void    RB_CalcSpecularAlpha( unsigned char *alphas );
 void    RB_CalcDiffuseColor( unsigned char *colors );
 
+// tr_altivec.c
+void    R_LerpMeshXyz_AltiVec( float *outXyz, const short *newXyz, float newScale,
+							   const short *oldXyz, float oldScale, int numVerts );
+
 /*
 =============================================================
 

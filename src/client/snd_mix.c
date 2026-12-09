@@ -38,7 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "snd_local.h"
 
-portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
+portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE] ALTIVEC_ALIGNED;
 static int snd_vol;
 
 // TTimo not static, required by unix/snd_mixa.s
@@ -493,13 +493,38 @@ CHANNEL MIXING
 
 /*
 ===================
+S_PaintSamples
+
+Adds count samples of a sound to the paint buffer
+===================
+*/
+static void S_PaintSamples( portable_samplepair_t *samp, const short *samples, int count, int leftvol, int rightvol ) {
+	int i, data;
+
+#ifdef Q3_ALTIVEC
+	// a loud sound, or one playing several times at once, can be too loud for 16 bits
+	if ( Com_UseAltiVec() && leftvol == (short)leftvol && rightvol == (short)rightvol ) {
+		S_PaintSamples_AltiVec( samp, samples, count, leftvol, rightvol );
+		return;
+	}
+#endif
+
+	for ( i = 0; i < count; i++ ) {
+		data  = samples[i];
+		samp[i].left += ( data * leftvol ) >> 8;
+		samp[i].right += ( data * rightvol ) >> 8;
+	}
+}
+
+/*
+===================
 S_PaintChannelFrom16
 ===================
 */
 static void S_PaintChannelFrom16( channel_t *ch, const sfx_t *sc, int count, int sampleOffset, int bufferOffset ) {
-	int data, aoff, boff;
+	int aoff, boff;
 	int leftvol, rightvol;
-	int i, j;
+	int i, j, n;
 	portable_samplepair_t   *samp;
 	sndBuffer               *chunk;
 	short                   *samples;
@@ -524,19 +549,20 @@ static void S_PaintChannelFrom16( channel_t *ch, const sfx_t *sc, int count, int
 		leftvol = ch->leftvol * snd_vol;
 		rightvol = ch->rightvol * snd_vol;
 
-		samples = chunk->sndChunk;
-		for ( i = 0; i < count; i++ ) {
+		// a chunk at a time
+		for ( i = 0; i < count; i += n, sampleOffset += n ) {
 			if ( sampleOffset >= SND_CHUNK_SIZE ) {
 				chunk = chunk->next;
 				if ( chunk == NULL ) {
 					chunk = sc->soundData;
 				}
-				samples = chunk->sndChunk;
 				sampleOffset -= SND_CHUNK_SIZE;
 			}
-			data  = samples[sampleOffset++];
-			samp[i].left += ( data * leftvol ) >> 8;
-			samp[i].right += ( data * rightvol ) >> 8;
+			n = count - i;
+			if ( n > SND_CHUNK_SIZE - sampleOffset ) {
+				n = SND_CHUNK_SIZE - sampleOffset;
+			}
+			S_PaintSamples( samp + i, chunk->sndChunk + sampleOffset, n, leftvol, rightvol );
 		}
 	} else {
 		fleftvol = ch->leftvol * snd_vol;

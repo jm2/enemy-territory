@@ -198,7 +198,7 @@ int max_polys;
 cvar_t  *r_maxpolyverts;
 int max_polyverts;
 
-vec4hack_t tess_xyz[SHADER_MAX_VERTEXES];
+vec4hack_t tess_xyz[SHADER_MAX_VERTEXES] ALTIVEC_ALIGNED;  // for R_LerpMeshXyz_AltiVec
 vec4hack_t tess_normal[SHADER_MAX_VERTEXES];
 vec2hack_t tess_texCoords0[SHADER_MAX_VERTEXES];
 vec2hack_t tess_texCoords1[SHADER_MAX_VERTEXES];

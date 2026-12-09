@@ -27,6 +27,17 @@ the array it guards, which crashed map changes. build_mac.sh sets
 `ET_OPT` on every run, `-O0` with `--bringup` and `-O2` without, so the CMake cache never keeps
 the last one. An `-DET_OPT=` among the options wins over both.
 
+`src/client/snd_altivec.c` and `src/renderer/tr_altivec.c` alone are built with
+`-maltivec -mabi=altivec -mvrsave`, as in Quake III's port (its #593): the mixer's inner loop
+and the MD3 and MDC model positions. A G3 never runs them: `Sys_HasAltiVec` asks Gestalt and
+checks that data and the stack are at multiples of 16, and `com_altivec 0` leaves them out.
+Before MakePEF, `cmake/altivec_constants.py` fails the build if their code loads or stores a
+vector through an address from the TOC: GCC puts vector constants it can't build in registers
+there, XCOFF data is only aligned to 8, and AltiVec loads ignore an address's low four bits.
+`tests/altivec/run.sh` checks both loops against the C ones under qemu-user, in the `et-ppc`
+image (`scripts/ppc.sh`). Quake III's diffuse light and dlight loops are not here: ET looks
+diffuse colors up in a table, and its dlight passes are other loops.
+
 | Output, in `build-mac/` | Use |
 | --- | --- |
 | `ET.bin` | MacBinary, for the Mac |

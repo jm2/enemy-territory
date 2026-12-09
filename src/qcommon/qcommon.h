@@ -861,6 +861,13 @@ void QDECL Com_Error( int code, const char *fmt, ... ) _attribute( ( format( pri
 void        Com_Quit_f( void );
 int         Com_EventLoop( void );
 int         Com_Milliseconds( void );   // will be journaled properly
+#ifdef Q3_ALTIVEC
+qboolean    Com_UseAltiVec( void );     // the Mac has it, and com_altivec is on
+// for what the AltiVec loops load or store whole: they ignore an address's low four bits
+#define ALTIVEC_ALIGNED __attribute__( ( aligned( 16 ) ) )
+#else
+#define ALTIVEC_ALIGNED
+#endif
 unsigned int    Com_BlockChecksum( const void *buffer, int length );
 unsigned int    Com_BlockChecksumKey( void *buffer, int length, int key );
 int         Com_HashKey( char *string, int maxlen );
@@ -1216,6 +1223,9 @@ void    Sys_EndProfiling( void );
 
 qboolean Sys_LowPhysicalMemory();
 unsigned int Sys_ProcessorCount();
+#ifdef Q3_ALTIVEC
+qboolean Sys_HasAltiVec( void );
+#endif
 
 // NOTE TTimo - on win32 the cwd is prepended .. non portable behaviour
 void Sys_StartProcess( char *exeName, qboolean doexit );            // NERVE - SMF
