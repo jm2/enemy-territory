@@ -224,7 +224,7 @@ run_probe() {
 }
 
 for tool in "$TARGET-gcc" "$TARGET-g++" "$TARGET-ar" "$TARGET-ranlib" \
-            "$TARGET-ld" MakePEF MakeImport Rez; do
+            "$TARGET-ld" "$TARGET-objdump" MakePEF MakeImport Rez; do
     require_tool "$tool"
 done
 
@@ -261,6 +261,8 @@ run_step "archiving the object ($TARGET-ar qc)" \
 run_step "indexing the archive ($TARGET-ranlib)" \
     "$BIN/$TARGET-ranlib" "$WORK/libcheck.a"
 run_step "$TARGET-ld --version" "$BIN/$TARGET-ld" --version
+# cmake/altivec_constants.py reads the AltiVec objects with it
+run_step "$TARGET-objdump --version" "$BIN/$TARGET-objdump" --version
 run_probe MakePEF
 run_probe MakeImport
 run_probe Rez --help

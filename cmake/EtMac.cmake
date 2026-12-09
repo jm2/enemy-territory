@@ -27,12 +27,12 @@ target_compile_options(et_splines PRIVATE -w "$<$<COMPILE_LANGUAGE:C>:-std=gnu99
 # AltiVec, only in these files, as in Quake III's port (its #593): a G3 can't run any code
 # that has it, and Sys_HasAltiVec keeps it from calling these. VRSAVE tells Mac OS 9 which
 # vector registers to keep. cmake/altivec_constants.py checks them before MakePEF.
-add_definitions(-DQ3_ALTIVEC)
 set(ET_ALTIVEC ${ET_SRC}/client/snd_altivec.c ${ET_SRC}/renderer/tr_altivec.c)
 set_property(SOURCE ${ET_ALTIVEC} APPEND PROPERTY COMPILE_OPTIONS -maltivec -mabi=altivec -mvrsave -Wa,-maltivec)
 
 add_executable(ET ${ET_SERVER} ${ET_QCOMMON} ${ET_SHARED} ${ET_BOTLIB} ${ET_JPEG} ${ET_RENDERER} ${ET_CLIENT}
     ${ET_ALTIVEC} ${ET_SRC}/qcommon/dl_main_stubs.c ${ET_MAC_SOURCES} ${ET_SRC}/mac9/mac_et.c)
+target_compile_definitions(ET PRIVATE Q3_ALTIVEC)
 # The renderer may fuse multiply-adds, as in Quake III's port (its #592). Pmove's own code (bg_pmove.c,
 # bg_slidemove.c, q_math.c, the collision model) is not renderer code and keeps -ffp-contract=off.
 # What the renderer computes is drawn or heard, or feeds client-side estimates that never matched
