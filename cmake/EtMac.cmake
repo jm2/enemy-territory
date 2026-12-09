@@ -26,6 +26,13 @@ target_compile_options(et_splines PRIVATE -w "$<$<COMPILE_LANGUAGE:C>:-std=gnu99
 
 add_executable(ET ${ET_SERVER} ${ET_QCOMMON} ${ET_SHARED} ${ET_BOTLIB} ${ET_JPEG} ${ET_RENDERER} ${ET_CLIENT}
     ${ET_SRC}/qcommon/dl_main_stubs.c ${ET_MAC_SOURCES} ${ET_SRC}/mac9/mac_et.c)
+# The renderer may fuse multiply-adds, as in Quake III's port (its #592). Pmove's own code (bg_pmove.c,
+# bg_slidemove.c, q_math.c, the collision model) is not renderer code and keeps -ffp-contract=off.
+# What the renderer computes is drawn or heard, or feeds client-side estimates that never matched
+# another machine's bit for bit: entities on tags (the tank gunner's view and arc in prediction),
+# crosshair identify, setclosestspawnpt, a listen server's head box without g_realHead's bit 1
+# (CL_GetTag).
+set_property(SOURCE ${ET_RENDERER} APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=fast)
 # A format string a peer can influence must never reach printf: these make any
 # such call, and any argument that does not match its format, a build failure.
 target_compile_options(ET PRIVATE "$<$<COMPILE_LANGUAGE:C>:${ET_C_FLAGS};-Wformat=2;-Wno-format-nonliteral;-Werror=format;-Werror=format-security;-Wno-error=format-overflow;-Wno-error=format-truncation>")
