@@ -134,8 +134,8 @@ static void SV_Netchan_Decode( client_t *client, msg_t *msg ) {
 	}
 }
 
-// an ordinary client never has more than a resent gamestate and the two
-// messages of SV_FinalCommand waiting
+// an ordinary client never has more than a resent gamestate waiting, and a
+// local one the two messages of SV_FinalCommand besides
 #define MAX_QUEUED_MESSAGES 4
 
 /*
@@ -156,10 +156,17 @@ void SV_Netchan_FreeQueue( client_t *client ) {
 /*
 =================
 SV_Netchan_TransmitNextFragment
+
+Send the next fragment of the current message, if there is one, and once there
+are none left, what is queued behind it
 =================
 */
 void SV_Netchan_TransmitNextFragment( client_t *client ) {
-	Netchan_TransmitNextFragment( &client->netchan );
+	// with no message under way, this would send an empty fragment and use up a
+	// sequence number
+	if ( client->netchan.unsentFragments ) {
+		Netchan_TransmitNextFragment( &client->netchan );
+	}
 	while ( !client->netchan.unsentFragments && client->netchan_start_queue )
 	{
 		// make sure the netchan queue has been properly initialized (you never know)

@@ -922,6 +922,20 @@ void SV_Init( void ) {
 
 /*
 ==================
+SV_FlushClient
+
+Send everything waiting for a client, ignoring rate
+==================
+*/
+static void SV_FlushClient( client_t *cl ) {
+	while ( cl->netchan.unsentFragments || cl->netchan_start_queue ) {
+		SV_Netchan_TransmitNextFragment( cl );
+	}
+}
+
+
+/*
+==================
 SV_FinalCommand
 
 Used by SV_Shutdown to send a final message to all
@@ -933,13 +947,15 @@ to totally exit after returning from this function.
 void SV_FinalCommand( char *cmd, qboolean disconnect ) {
 	int i, j;
 	client_t    *cl;
+	qboolean remote;
 
 	// send it twice, ignoring rate
 	for ( j = 0 ; j < 2 ; j++ ) {
 		for ( i = 0, cl = svs.clients ; i < sv_maxclients->integer ; i++, cl++ ) {
 			if ( cl->state >= CS_CONNECTED ) {
+				remote = ( cl->netchan.remoteAddress.type != NA_LOOPBACK );
 				// don't send a disconnect to a local client
-				if ( cl->netchan.remoteAddress.type != NA_LOOPBACK ) {
+				if ( remote ) {
 					//%	SV_SendServerCommand( cl, "print \"%s\"", message );
 					SV_SendServerCommand( cl, "%s", cmd );
 
@@ -950,7 +966,18 @@ void SV_FinalCommand( char *cmd, qboolean disconnect ) {
 				}
 				// force a snapshot to be sent
 				cl->nextSnapshotTime = -1;
+				// with nothing waiting ahead of it or left behind: queued behind
+				// the fragments of a large message, it would still be waiting when
+				// the server shuts down or loads the next map, and a full queue
+				// would drop the client. A local client gets no command here, and
+				// its loopback holds only 16 packets, so it is left to its frames.
+				if ( remote ) {
+					SV_FlushClient( cl );
+				}
 				SV_SendClientSnapshot( cl );
+				if ( remote ) {
+					SV_FlushClient( cl );
+				}
 			}
 		}
 	}
