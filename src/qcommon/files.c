@@ -2281,6 +2281,7 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean req
 	char			*namePtr;
 	int				nameBytes;
 	int				indexBytes = 0;
+	int				size;
 
 	fs_numHeaderLongs = 0;
 
@@ -2327,9 +2328,15 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean req
 		}
 	}
 
-	buildBuffer = Z_Malloc( (gi.number_entry * sizeof( fileInPack_t )) + len );
+	// the zone can still be short of a block this large, at a filesystem restart: a
+	// pk3 that is not required is then left out, rather than end the game
+	size = (gi.number_entry * sizeof( fileInPack_t )) + len;
+	buildBuffer = required ? Z_Malloc( size ) : Z_TryTagMalloc( size, TAG_GENERAL );
+	size = gi.number_entry * sizeof(int);
+	fs_headerLongs = required ? Z_Malloc( size ) : Z_TryTagMalloc( size, TAG_GENERAL );
+	if (!buildBuffer || !fs_headerLongs)
+		goto nomemory;
 	namePtr = ((char *) buildBuffer) + gi.number_entry * sizeof( fileInPack_t );
-	fs_headerLongs = Z_Malloc( gi.number_entry * sizeof(int) );
 
 	// get the hash table size from the number of files in the zip
 	// because lots of custom pk3 files have less than 32 or 64 files
@@ -2339,7 +2346,11 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean req
 		}
 	}
 
-	pack = Z_Malloc( sizeof( pack_t ) + i * sizeof(fileInPack_t *) );
+	size = sizeof( pack_t ) + i * sizeof(fileInPack_t *);
+	pack = required ? Z_Malloc( size ) : Z_TryTagMalloc( size, TAG_GENERAL );
+	if (!pack)
+		goto nomemory;
+	Com_Memset( pack, 0, size );	// Z_TryTagMalloc's is not cleared
 	pack->hashSize = i;
 	pack->hashTable = (fileInPack_t **) (((char *) pack) + sizeof( pack_t ));
 	for(i = 0; i < pack->hashSize; i++) {
@@ -2401,6 +2412,8 @@ static pack_t *FS_LoadZipFile( char *zipfile, const char *basename, qboolean req
 	fs_packIndexBytes += indexBytes;
 	return pack;
 
+nomemory:
+	Com_Printf( S_COLOR_YELLOW "WARNING: %s not loaded, no memory for its file list\n", basename );
 invalid:
 	if (fs_headerLongs) Z_Free(fs_headerLongs);
 	if (buildBuffer) Z_Free(buildBuffer);

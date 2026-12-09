@@ -16,6 +16,19 @@ void Com_Memcpy( void *d, const void *s, const size_t n ) { memcpy( d, s, n ); }
 static int biggest;
 void *Z_Malloc( int size ) { void *p; if ( size > biggest ) biggest = size; if ( size < 0 ) { fprintf( stderr, "FAIL: negative alloc\n" ); exit( 1 ); } p = calloc( 1, size ? size : 1 ); if ( !p ) abort(); return p; }
 void Z_Free( void *p ) { free( p ); }
+// refuses its refuse'th call, or every one when refuse is negative; what it gives is not cleared
+static int tries, refuse;
+void *Z_TryTagMalloc( int size, int tag ) {
+	void *p;
+	(void)tag;
+	if ( ++tries == refuse || refuse < 0 ) return NULL;
+	if ( size > biggest ) biggest = size;
+	if ( size < 0 ) { fprintf( stderr, "FAIL: negative alloc\n" ); exit( 1 ); }
+	p = malloc( size ? size : 1 );
+	if ( !p ) abort();
+	memset( p, 0xa5, size );
+	return p;
+}
 #ifdef ZONE_DEBUG
 #error
 #endif
@@ -138,6 +151,31 @@ static void BigDirectories( void ) {
 	fs_packIndexBytes = 0;
 }
 
+// a zone with no block that large, as at a filesystem restart: a pk3 that is not
+// required is left out, whichever of its three blocks is refused
+static void NoMemory( void ) {
+	pack_t *pack;
+	int i, files = fs_packFiles, bytes = fs_packIndexBytes;
+
+	Put( zip_seed, zip_seed_len );
+	for ( i = 1; i <= 3; i++ ) {
+		refuse = i;
+		tries = 0;
+		if ( FS_LoadZipFile( path, "some.pk3", qfalse ) || tries < i || fs_packFiles != files || fs_packIndexBytes != bytes ) {
+			fprintf( stderr, "FAIL: a pk3 loaded without its block %d\n", i );
+			exit( 1 );
+		}
+	}
+	refuse = -1;
+	pack = FS_LoadZipFile( path, "pak0.pk3", qtrue );
+	if ( !pack || pack->numfiles != 4 || pack->referenced || !pack->buildBuffer[3].name[0] ) { fprintf( stderr, "FAIL: a required pk3 left out\n" ); exit( 1 ); }
+	FreePack( pack );
+	refuse = 0;
+	pack = FS_LoadZipFile( path, "some.pk3", qfalse );
+	if ( !pack || pack->numfiles != 4 || pack->referenced || pack->required || pack->pakGamename[0] ) { fprintf( stderr, "FAIL: a pk3 with room\n" ); exit( 1 ); }
+	FreePack( pack );
+}
+
 int main( void ) {
 	static byte m[1 << 20];
 	int i, r, k, good;
@@ -187,6 +225,7 @@ int main( void ) {
 	if ( FS_LoadZipFile( path, "test.pk3", qfalse ) ) { fprintf( stderr, "FAIL: false entry count\n" ); return 1; }
 
 	BigDirectories();
+	NoMemory();
 	srand( 7 );
 	for ( r = 0; r < 60000; r++ ) {
 		fs_packIndexBytes = 0;
