@@ -24,8 +24,15 @@ set_source_files_properties(${ET_MAC}/mac_main.c PROPERTIES COMPILE_DEFINITIONS 
 add_library(et_splines STATIC ${ET_SPLINES})
 target_compile_options(et_splines PRIVATE -w "$<$<COMPILE_LANGUAGE:C>:-std=gnu99;-fgnu89-inline>")
 
+# AltiVec, only in these files, as in Quake III's port (its #593): a G3 can't run any code
+# that has it, and Sys_HasAltiVec keeps it from calling these. VRSAVE tells Mac OS 9 which
+# vector registers to keep. cmake/altivec_constants.py checks them before MakePEF.
+set(ET_ALTIVEC ${ET_SRC}/client/snd_altivec.c ${ET_SRC}/renderer/tr_altivec.c)
+set_property(SOURCE ${ET_ALTIVEC} APPEND PROPERTY COMPILE_OPTIONS -maltivec -mabi=altivec -mvrsave -Wa,-maltivec)
+
 add_executable(ET ${ET_SERVER} ${ET_QCOMMON} ${ET_SHARED} ${ET_BOTLIB} ${ET_JPEG} ${ET_RENDERER} ${ET_CLIENT}
-    ${ET_SRC}/qcommon/dl_main_stubs.c ${ET_MAC_SOURCES} ${ET_SRC}/mac9/mac_et.c)
+    ${ET_ALTIVEC} ${ET_SRC}/qcommon/dl_main_stubs.c ${ET_MAC_SOURCES} ${ET_SRC}/mac9/mac_et.c)
+target_compile_definitions(ET PRIVATE Q3_ALTIVEC)
 # The renderer may fuse multiply-adds, as in Quake III's port (its #592). Pmove's own code (bg_pmove.c,
 # bg_slidemove.c, q_math.c, the collision model) is not renderer code and keeps -ffp-contract=off.
 # What the renderer computes is drawn or heard, or feeds client-side estimates that never matched
@@ -49,6 +56,10 @@ find_program(RETRO68_LD powerpc-apple-macos-ld HINTS "${RETRO68_BIN_DIR}")
 find_program(RETRO68_NM powerpc-apple-macos-nm HINTS "${RETRO68_BIN_DIR}")
 find_program(RETRO68_MAKEPEF MakePEF HINTS "${RETRO68_BIN_DIR}")
 find_program(RETRO68_REZ Rez HINTS "${RETRO68_BIN_DIR}")
+find_program(RETRO68_OBJDUMP powerpc-apple-macos-objdump HINTS "${RETRO68_BIN_DIR}")
+if(NOT RETRO68_OBJDUMP)
+    message(FATAL_ERROR "Retro68's powerpc-apple-macos-objdump is required to check the AltiVec code.")
+endif()
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(ET_STATIC_TOOL "${CMAKE_SOURCE_DIR}/cmake/static_modules.py")
 set(ET_DEFAULT_LDSCRIPT "${CMAKE_BINARY_DIR}/retro68-default-ldscript.txt")
@@ -83,8 +94,11 @@ add_custom_command(OUTPUT ET.static-modules.txt
 
 # ---- PEF and the application, as Quake III's port does it
 add_custom_command(OUTPUT ET.pef
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/altivec_constants.py" "${RETRO68_OBJDUMP}"
+        "${CMAKE_BINARY_DIR}/CMakeFiles/ET.dir"
     COMMAND "${RETRO68_MAKEPEF}" "$<TARGET_FILE:ET>" -o ET.pef
-    DEPENDS ET ET.static-modules.txt COMMENT "Converting ET to PEF" VERBATIM)
+    DEPENDS ET ET.static-modules.txt "${CMAKE_SOURCE_DIR}/cmake/altivec_constants.py"
+    COMMENT "Converting ET to PEF" VERBATIM)
 set(ET_REZ_INCLUDES "${CMAKE_SOURCE_DIR}/tools/Retro68-build/universal/RIncludes")
 # The SIZE minimum must hold the engine's fixed demand and this image with headroom
 # No --cc ET.dsk: Rez sizes that image with 20 KB for HFS's own structures and ignores

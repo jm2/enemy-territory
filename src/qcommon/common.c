@@ -108,6 +108,10 @@ cvar_t  *com_buildScript;   // for automated data building scripts
 cvar_t  *con_drawnotify;
 cvar_t  *com_introPlayed;
 cvar_t  *com_logosPlaying;
+#ifdef Q3_ALTIVEC
+static cvar_t   *com_altivec;
+static qboolean com_hasAltiVec;
+#endif
 cvar_t  *cl_paused;
 cvar_t  *sv_paused;
 cvar_t  *com_cameraMode;
@@ -2877,6 +2881,17 @@ qboolean Com_WriteProfile( char *profile_path ) {
 	return qtrue;
 }
 
+#ifdef Q3_ALTIVEC
+/*
+=================
+Com_UseAltiVec
+=================
+*/
+qboolean Com_UseAltiVec( void ) {
+	return com_hasAltiVec && com_altivec->integer;
+}
+#endif
+
 /*
 =================
 Com_Init
@@ -3053,6 +3068,12 @@ void Com_Init( char *commandLine ) {
 	com_introPlayed = Cvar_Get( "com_introplayed", "0", CVAR_ARCHIVE );
 	com_logosPlaying = Cvar_Get( "com_logosPlaying", "0", CVAR_ROM );
 	com_recommendedSet = Cvar_Get( "com_recommendedSet", "0", CVAR_ARCHIVE );
+
+#ifdef Q3_ALTIVEC
+	com_altivec = Cvar_Get( "com_altivec", "1", CVAR_ARCHIVE );
+	com_hasAltiVec = Sys_HasAltiVec();
+	Com_Printf( "AltiVec: %s\n", !com_hasAltiVec ? "not available" : com_altivec->integer ? "on" : "off" );
+#endif
 
 	Cvar_Get( "savegame_loading", "0", CVAR_ROM );
 

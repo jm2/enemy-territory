@@ -1393,6 +1393,33 @@ static long Sys_GestaltValue( OSType selector ) {
 	return value;
 }
 
+#ifdef Q3_ALTIVEC
+/*
+==================
+Sys_HasAltiVec
+
+AltiVec loads and stores ignore an address's low bits, so it also takes a stack
+and data that start at multiples of 16, as they always seem to. GCC believes
+they do, so the addresses go through volatile to be checked at all.
+==================
+*/
+qboolean Sys_HasAltiVec( void ) {
+	static int					data __attribute__((aligned(16)));
+	volatile unsigned long		dataAddress = (unsigned long)&data;
+	volatile unsigned long		frameAddress = (unsigned long)__builtin_frame_address( 0 );
+	const long					features = Sys_GestaltValue( gestaltPowerPCProcessorFeatures );
+
+	if ( features == -1 || !( features & ( 1 << gestaltPowerPCHasVectorInstructions ) ) ) {
+		return qfalse;
+	}
+	if ( ( dataAddress | frameAddress ) & 15 ) {
+		Com_Printf( "AltiVec needs 16-byte alignment: data at 0x%lx, stack at 0x%lx\n", dataAddress, frameAddress );
+		return qfalse;
+	}
+	return qtrue;
+}
+#endif
+
 /*
 ==================
 Sys_LogSystemFacts

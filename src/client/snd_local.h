@@ -288,6 +288,9 @@ void        SND_setup();
 
 void S_PaintChannels( int endtime );
 
+// snd_altivec.c
+void S_PaintSamples_AltiVec( portable_samplepair_t *samp, const short *samples, int count, int leftvol, int rightvol );
+
 void S_memoryLoad( sfx_t *sfx );
 portable_samplepair_t *S_GetRawSamplePointer();
 

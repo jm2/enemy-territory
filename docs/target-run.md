@@ -80,6 +80,11 @@ Multitexture and compiled vertex arrays are on where the driver has them, and th
 `...using` for each. If something renders wrongly or hangs, `+set r_ext_multitexture 0` and
 `+set r_ext_compiled_vertex_array 0` turn them off one at a time.
 
+On a G4 the log says `AltiVec: on`, and the mixer and model positions use it. If models are out
+of place or sound is wrong, `+set com_altivec 0` leaves it out; the setting is saved, so
+`+set com_altivec 1` puts it back. To measure it, run `/timedemo 1` and then `/demo` on a
+recorded demo at the console, with each setting.
+
 Anisotropic filtering is on in a new config, at level 1: plain filtering, one extra texture
 parameter per upload, not measured on the mini. A config saved before keeps its old value. The
 menu's AF level, or `r_textureAnisotropy`, raises it; `+set r_ext_texture_filter_anisotropic 0`

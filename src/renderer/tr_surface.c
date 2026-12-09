@@ -897,6 +897,7 @@ static void LerpMeshVertexes( md3Surface_t *surf, float backlerp ) {
 	int vertNum;
 	unsigned lat, lng;
 	int numVerts;
+	qboolean lerpXyz = qtrue;   // not already done with AltiVec
 
 	outXyz = tess.xyz[tess.numVertexes].v;
 	outNormal = tess.normal[tess.numVertexes].v;
@@ -911,6 +912,12 @@ static void LerpMeshVertexes( md3Surface_t *surf, float backlerp ) {
 	numVerts = surf->numVerts;
 
 	if ( backlerp == 0 ) {
+#ifdef Q3_ALTIVEC
+		if ( Com_UseAltiVec() ) {
+			R_LerpMeshXyz_AltiVec( outXyz, newXyz, newXyzScale, newXyz, 0, numVerts );
+			lerpXyz = qfalse;
+		}
+#endif
 		//
 		// just copy the vertexes
 		//
@@ -919,9 +926,11 @@ static void LerpMeshVertexes( md3Surface_t *surf, float backlerp ) {
 			  outXyz += 4, outNormal += 4 )
 		{
 
-			outXyz[0] = newXyz[0] * newXyzScale;
-			outXyz[1] = newXyz[1] * newXyzScale;
-			outXyz[2] = newXyz[2] * newXyzScale;
+			if ( lerpXyz ) {
+				outXyz[0] = newXyz[0] * newXyzScale;
+				outXyz[1] = newXyz[1] * newXyzScale;
+				outXyz[2] = newXyz[2] * newXyzScale;
+			}
 
 			lat = ( newNormals[0] >> 8 ) & 0xff;
 			lng = ( newNormals[0] & 0xff );
@@ -947,6 +956,13 @@ static void LerpMeshVertexes( md3Surface_t *surf, float backlerp ) {
 		oldXyzScale = MD3_XYZ_SCALE * backlerp;
 		oldNormalScale = backlerp;
 
+#ifdef Q3_ALTIVEC
+		if ( Com_UseAltiVec() ) {
+			R_LerpMeshXyz_AltiVec( outXyz, newXyz, newXyzScale, oldXyz, oldXyzScale, numVerts );
+			lerpXyz = qfalse;
+		}
+#endif
+
 		for ( vertNum = 0 ; vertNum < numVerts ; vertNum++,
 			  oldXyz += 4, newXyz += 4, oldNormals += 4, newNormals += 4,
 			  outXyz += 4, outNormal += 4 )
@@ -954,9 +970,11 @@ static void LerpMeshVertexes( md3Surface_t *surf, float backlerp ) {
 			//%	vec3_t uncompressedOldNormal, uncompressedNewNormal;
 
 			// interpolate the xyz
-			outXyz[0] = oldXyz[0] * oldXyzScale + newXyz[0] * newXyzScale;
-			outXyz[1] = oldXyz[1] * oldXyzScale + newXyz[1] * newXyzScale;
-			outXyz[2] = oldXyz[2] * oldXyzScale + newXyz[2] * newXyzScale;
+			if ( lerpXyz ) {
+				outXyz[0] = oldXyz[0] * oldXyzScale + newXyz[0] * newXyzScale;
+				outXyz[1] = oldXyz[1] * oldXyzScale + newXyz[1] * newXyzScale;
+				outXyz[2] = oldXyz[2] * oldXyzScale + newXyz[2] * newXyzScale;
+			}
 
 			// FIXME: interpolate lat/long instead?
 			// ydnar: ok :)
@@ -1092,6 +1110,7 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 	vec3_t oldOfsVec, newOfsVec;
 
 	qboolean hasComp;
+	qboolean lerpXyz = qtrue;   // not already done with AltiVec
 
 	outXyz = tess.xyz[tess.numVertexes].v;
 	outNormal = tess.normal[tess.numVertexes].v;
@@ -1116,6 +1135,12 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 	numVerts = surf->numVerts;
 
 	if ( backlerp == 0 ) {
+#ifdef Q3_ALTIVEC
+		if ( Com_UseAltiVec() ) {
+			R_LerpMeshXyz_AltiVec( outXyz, newXyz, newXyzScale, newXyz, 0, numVerts );
+			lerpXyz = qfalse;
+		}
+#endif
 		//
 		// just copy the vertexes
 		//
@@ -1124,9 +1149,11 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 			  outXyz += 4, outNormal += 4 )
 		{
 
-			outXyz[0] = newXyz[0] * newXyzScale;
-			outXyz[1] = newXyz[1] * newXyzScale;
-			outXyz[2] = newXyz[2] * newXyzScale;
+			if ( lerpXyz ) {
+				outXyz[0] = newXyz[0] * newXyzScale;
+				outXyz[1] = newXyz[1] * newXyzScale;
+				outXyz[2] = newXyz[2] * newXyzScale;
+			}
 
 			// add the compressed ofsVec
 			if ( hasComp && *newComp >= 0 ) {
@@ -1167,6 +1194,13 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 		oldXyzScale = MD3_XYZ_SCALE * backlerp;
 		oldNormalScale = backlerp;
 
+#ifdef Q3_ALTIVEC
+		if ( Com_UseAltiVec() ) {
+			R_LerpMeshXyz_AltiVec( outXyz, newXyz, newXyzScale, oldXyz, oldXyzScale, numVerts );
+			lerpXyz = qfalse;
+		}
+#endif
+
 		for ( vertNum = 0 ; vertNum < numVerts ; vertNum++,
 			  oldXyz += 4, newXyz += 4, oldNormals += 4, newNormals += 4,
 			  outXyz += 4, outNormal += 4 )
@@ -1174,9 +1208,11 @@ static void LerpCMeshVertexes( mdcSurface_t *surf, float backlerp ) {
 			vec3_t uncompressedOldNormal, uncompressedNewNormal;
 
 			// interpolate the xyz
-			outXyz[0] = oldXyz[0] * oldXyzScale + newXyz[0] * newXyzScale;
-			outXyz[1] = oldXyz[1] * oldXyzScale + newXyz[1] * newXyzScale;
-			outXyz[2] = oldXyz[2] * oldXyzScale + newXyz[2] * newXyzScale;
+			if ( lerpXyz ) {
+				outXyz[0] = oldXyz[0] * oldXyzScale + newXyz[0] * newXyzScale;
+				outXyz[1] = oldXyz[1] * oldXyzScale + newXyz[1] * newXyzScale;
+				outXyz[2] = oldXyz[2] * oldXyzScale + newXyz[2] * newXyzScale;
+			}
 
 			// add the compressed ofsVec
 			if ( hasComp && *newComp >= 0 ) {
