@@ -10,6 +10,8 @@ The same pinned Retro68 as the Quake III port (`retro68-versions.txt`, GCC 12.2.
 works too, with `tools/Retro68-src/Console` and
 `tools/Retro68-src/InterfacesAndLibraries/SharedLibraries` beside it.
 
+## Checking and rebuilding the toolchain
+
 `check_retro68.sh` checks that the toolchain still runs on this host, as Quake III's does. Finding
 the programs is not enough: after a host OS upgrade `powerpc-apple-macos-gcc --version` can still
 work while `cc1`, `ar`, Rez or MakeImport can no longer load their shared libraries, and CMake
@@ -25,11 +27,13 @@ and has Rez make an application of it.
 - Exit status 3: the check itself could not run, for example in a missing, read-only or full
   `TMPDIR`, or after a signal. That says nothing about the toolchain.
 
-`setup_retro68.sh` runs it with `--tools-only` before resuming a build into an existing `tools/`,
-and rebuilds the whole toolchain if it reports status 1. Unlike Quake III's, `build_mac.sh` does
-not run it. Run `bash check_retro68.sh [tools/Retro68-build]` by hand after a host upgrade, when
-CMake cannot identify the compiler, or when the AltiVec check says objdump could not read an
-object.
+`build_mac.sh` runs it before CMake, as Quake III's does, on the toolchain that
+`cmake/Retro68.toolchain.cmake` will use: `tools/Retro68-build`, or else the Retro68 whose
+`powerpc-apple-macos-gcc` is on `PATH`. On any status but 0 the build stops there, with the
+check's message. `setup_retro68.sh` runs it with `--tools-only` before resuming a build into an
+existing `tools/`, and if it reports status 1, moves that toolchain aside and rebuilds it all. Run
+`bash check_retro68.sh [tools/Retro68-build]` by hand when the AltiVec check says objdump could
+not read an object.
 
 ## Build
 
