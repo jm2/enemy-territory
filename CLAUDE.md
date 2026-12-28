@@ -44,14 +44,15 @@ Facts that decide many of these:
 
 | Runner | Needs |
 | --- | --- |
-| `tests/security/run.sh` | gcc with ASan and UBSan, and the OpenGL headers (`libgl-dev`) |
+| `tests/security/run.sh` | gcc with ASan and UBSan, make, python3, and the OpenGL headers (`libgl-dev`) |
 | `tests/mac/run.sh` | gcc with ASan and UBSan |
-| `tests/altivec/run.sh` | `powerpc-linux-gnu-gcc` and `qemu-ppc-static`, or the `et-ppc` podman image (`scripts/ppc.sh`); it skips with neither |
-| `tests/package/run.sh` | python3, and `genisoimage` or `mkisofs` |
+| `tests/altivec/run.sh` | `powerpc-linux-gnu-gcc`, `qemu-ppc-static` and `libgl-dev` (Ubuntu's cross compiler reads `/usr/include`), or the `et-ppc` podman image (`scripts/ppc.sh`); it skips with neither |
+| `tests/package/run.sh` | python3, cmake, git, and `genisoimage` or `mkisofs` |
 | `tests/compat/*.sh`, `tests/host/ppc_connect.sh` | game data in `~/et-data`, which is never committed (see their docs) |
 
-In a fresh Ubuntu container, `apt-get install libgl-dev genisoimage gcc-powerpc-linux-gnu
-gcc-12-powerpc-linux-gnu libc6-dev-powerpc-cross qemu-user-static` provides the first four.
+In a fresh Ubuntu container, `apt-get install gcc make python3 cmake git libgl-dev genisoimage
+gcc-powerpc-linux-gnu gcc-12-powerpc-linux-gnu libc6-dev-powerpc-cross qemu-user-static` provides
+the first four.
 On 2026-12-28 those four passed in such a container, the security runner in under three minutes.
 `powerpc-linux-gnu-gcc-12` with the Mac build's flags is also the closest stand-in for Retro68's
 GCC 12.2 when checking for warnings. The Mac build itself needs Retro68 in `tools/`

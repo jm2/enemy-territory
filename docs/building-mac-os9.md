@@ -16,11 +16,11 @@ works too, with `tools/Retro68-src/Console` and
 the programs is not enough: after a host OS upgrade `powerpc-apple-macos-gcc --version` can still
 work while `cc1`, `ar`, Rez or MakeImport can no longer load their shared libraries, and CMake
 then reports only that the compiler identification is unknown. In a scratch directory under
-`${TMPDIR:-/var/tmp}`, the check runs `gcc --version`, compiles a C and a C++ file with the build's
-flags, archives the object, and runs `ld --version` and `objdump --version`, since the AltiVec
-check below reads objects with objdump. It also starts MakePEF, MakeImport and Rez. Without
-`--tools-only` it then links a small program with `-lm -lInterfaceLib`, converts it with MakePEF
-and has Rez make an application of it.
+`${TMPDIR:-/var/tmp}`, the check runs `gcc --version`, compiles a C file with the build's C flags
+and a C++ file with `-fsigned-char` alone, archives the object, and runs `ld --version` and
+`objdump --version`, since the AltiVec check below reads objects with objdump. It also starts
+MakePEF, MakeImport and Rez. Without `--tools-only` it then links a small program with
+`-lm -lInterfaceLib`, converts it with MakePEF and has Rez make an application of it.
 
 - Exit status 1: the toolchain is broken. The message names the step and quotes the tool's
   output, and on hosts with `ldd` lists every library the toolchain cannot find.
