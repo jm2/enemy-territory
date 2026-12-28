@@ -132,8 +132,15 @@ def main(argv):
         return 1
     failed = False
     for path in objects:
-        listing = subprocess.run([objdump, "-d", "-Mppc,altivec", str(path)], check=True,
-                                 capture_output=True, text=True).stdout
+        try:
+            listing = subprocess.run([objdump, "-d", "-Mppc,altivec", str(path)], check=True,
+                                     capture_output=True, text=True).stdout
+        except (OSError, subprocess.CalledProcessError) as error:
+            output = getattr(error, "stderr", None) or str(error)
+            print(f"altivec_constants.py: {objdump} could not read {path}:\n{output.rstrip()}\n"
+                  "bash check_retro68.sh says whether the toolchain still runs on this host.",
+                  file=sys.stderr)
+            return 1
         for function, offset, text in toc_vector_accesses(listing):
             print(f"{path}: {function}+0x{offset}: {text} reads or writes through an address "
                   "from the TOC; build the constant in registers (src/qcommon/q_altivec.h)",

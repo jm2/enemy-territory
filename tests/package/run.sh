@@ -51,13 +51,45 @@ for layout in src/build out; do
     fi
 done
 grep -q '^ *include(cmake/EtPrefixMap.cmake)' "$ROOT/CMakeLists.txt" || { echo "FAIL: CMakeLists.txt has no prefix map"; fails=1; }
-# build_mac.sh hands the build the commit's time, or the caller's; a stub cmake stops it there
-mkdir -p "$T/bin"
+# build_mac.sh, in a checkout of its own: a stub check_retro68.sh notes the toolchain it was
+# given and exits with $CHECK, and a stub cmake notes SOURCE_DATE_EPOCH and stops the build
+F=$T/checkout
+mkdir -p "$F" "$T/bin" "$T/r68/bin"
+cp "$ROOT/build_mac.sh" "$F/"
+printf '#!/bin/bash\necho "$1" > "%s/checked"\nexit "${CHECK:-0}"\n' "$T" > "$F/check_retro68.sh"
 printf '#!/bin/sh\necho "${SOURCE_DATE_EPOCH-unset}" > "%s/epoch"\nexit 3\n' "$T" > "$T/bin/cmake"
-chmod +x "$T/bin/cmake"
-epoch() { rm -f "$T/epoch"; (cd "$T" && env "$@" PATH="$T/bin:$PATH" "$ROOT/build_mac.sh" >/dev/null 2>&1); cat "$T/epoch"; }
-commit=$(git -C "$ROOT" log -1 --no-show-signature --format=%ct 2>/dev/null || echo unset)
-[ "$(epoch -u SOURCE_DATE_EPOCH)" = "$commit" ] || { echo "FAIL: build_mac.sh does not use the commit's time"; fails=1; }
-[ "$(epoch SOURCE_DATE_EPOCH=12345)" = 12345 ] || { echo "FAIL: build_mac.sh ignores SOURCE_DATE_EPOCH"; fails=1; }
+printf '#!/bin/sh\nexit 0\n' > "$T/r68/bin/powerpc-apple-macos-gcc"
+chmod +x "$T/bin/cmake" "$T/r68/bin/powerpc-apple-macos-gcc"
+git -C "$F" init -q && git -C "$F" add -A &&
+    GIT_COMMITTER_DATE='1234567890 +0000' GIT_AUTHOR_DATE='1234567890 +0000' \
+    git -C "$F" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m fixture
+F=$(cd "$F" && pwd)
+# a Retro68 the host has on PATH must not decide which toolchain is checked
+HOST_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/powerpc-apple-macos-gcc" ] || printf '%s:' "$d"; done)
+HOST_PATH=${HOST_PATH%:}
+build() { rm -f "$T/epoch" "$T/checked"; (cd "$T" && env "$@" "$F/build_mac.sh" > "$T/out" 2>&1); }
+nopath=PATH=$T/bin:$HOST_PATH
+build -u SOURCE_DATE_EPOCH "$nopath"
+[ "$(cat "$T/epoch" 2>/dev/null)" = 1234567890 ] || { echo "FAIL: build_mac.sh does not use the commit's time"; fails=1; }
+[ "$(cat "$T/checked" 2>/dev/null)" = "$F/tools/Retro68-build" ] ||
+    { echo "FAIL: build_mac.sh does not check tools/Retro68-build when there is no other Retro68"; fails=1; }
+build SOURCE_DATE_EPOCH=12345 "$nopath"
+[ "$(cat "$T/epoch" 2>/dev/null)" = 12345 ] || { echo "FAIL: build_mac.sh ignores SOURCE_DATE_EPOCH"; fails=1; }
+# the toolchain cmake/Retro68.toolchain.cmake takes: the Retro68 on PATH only when tools/ has none
+build "PATH=$T/bin:$T/r68/bin:$HOST_PATH"
+[ "$(cat "$T/checked" 2>/dev/null)" = "$T/r68" ] || { echo "FAIL: build_mac.sh does not check the Retro68 on PATH"; fails=1; }
+mkdir -p "$F/tools/Retro68-build/bin"
+cp "$T/r68/bin/powerpc-apple-macos-gcc" "$F/tools/Retro68-build/bin/"
+build "PATH=$T/bin:$T/r68/bin:$HOST_PATH"
+[ "$(cat "$T/checked" 2>/dev/null)" = "$F/tools/Retro68-build" ] ||
+    { echo "FAIL: build_mac.sh checks the Retro68 on PATH, not tools/Retro68-build"; fails=1; }
+# a broken toolchain, or a check that could not run, stops the build before cmake
+for status in 1 3; do
+    if build CHECK=$status "$nopath" || [ -e "$T/epoch" ] || ! grep -q "^Stopping before CMake" "$T/out"; then
+        echo "FAIL: build_mac.sh goes on to cmake when check_retro68.sh exits $status"; fails=1
+    fi
+done
+grep -q "could not check.*exit status 3" <(tr '\n' ' ' < "$T/out") ||
+    { echo "FAIL: build_mac.sh does not say the check could not run"; fails=1; }
 [ "$fails" = 0 ] && echo "package checks passed"
 exit "$fails"

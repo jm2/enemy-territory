@@ -39,6 +39,25 @@ if [ "$PACKAGE" = 1 ]; then
     # refuse before a long build, not after it
     scripts/package_mac.sh --check
 fi
+# The tools can all be there and still not run, after a host upgrade took a shared library they
+# need, and CMake would only say it cannot identify the compiler. So run them first, as Quake
+# III's build does, from where cmake/Retro68.toolchain.cmake takes them: tools/Retro68-build,
+# or else the Retro68 on PATH. Status 1 is a broken toolchain; any other, a check that could not
+# run, which says nothing about the toolchain.
+RETRO68_DIR="$(pwd)/tools/Retro68-build"
+if [ ! -x "$RETRO68_DIR/bin/powerpc-apple-macos-gcc" ] && command -v powerpc-apple-macos-gcc > /dev/null; then
+    RETRO68_DIR="$(cd "$(dirname "$(command -v powerpc-apple-macos-gcc)")/.." && pwd)"
+fi
+CHECK_STATUS=0
+bash ./check_retro68.sh "$RETRO68_DIR" || CHECK_STATUS=$?
+if [ "$CHECK_STATUS" = 1 ]; then
+    echo "Stopping before CMake: the Retro68 toolchain in $RETRO68_DIR cannot build ET." >&2
+    exit 1
+elif [ "$CHECK_STATUS" != 0 ]; then
+    echo "Stopping before CMake: check_retro68.sh could not check the Retro68 toolchain" >&2
+    echo "in $RETRO68_DIR (exit status $CHECK_STATUS)." >&2
+    exit 1
+fi
 # set on every run, or the cache would keep the last one; an -DET_OPT among the options wins
 cmake -S . -B build-mac -DET_TARGET=mac -DCMAKE_TOOLCHAIN_FILE=cmake/Retro68.toolchain.cmake -DET_OPT="$OPT" ${CMAKE_OPTIONS[@]+"${CMAKE_OPTIONS[@]}"} >/dev/null
 cmake --build build-mac -j"$(nproc)" --target ET_APPL

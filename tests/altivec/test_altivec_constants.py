@@ -95,13 +95,14 @@ class AltiVecConstants(unittest.TestCase):
     def test_an_address_through_the_stack_is_found(self):
         self.assertEqual(offsets(SPILL), [(".g", "14")])
 
-    def run_script(self, listing, objects):
+    def run_script(self, listing, objects, objdump_script=None):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             objdump = work / "objdump"
             (work / "listing.txt").write_text(listing)
             # it fails on anything but an object, as the real one does
-            objdump.write_text(f"#!/bin/sh\ncase \"$3\" in *.d) exit 1;; esac\ncat '{work / 'listing.txt'}'\n")
+            objdump.write_text(objdump_script or
+                               f"#!/bin/sh\ncase \"$3\" in *.d) exit 1;; esac\ncat '{work / 'listing.txt'}'\n")
             objdump.chmod(objdump.stat().st_mode | stat.S_IEXEC)
             for name in objects:
                 path = work / "CMakeFiles/ET.dir/src" / name
@@ -125,6 +126,15 @@ class AltiVecConstants(unittest.TestCase):
         result = self.run_script(CLEAN, ["renderer/tr_shade.c.obj"])
         self.assertEqual(result.returncode, 1)
         self.assertIn("no *_altivec.c objects", result.stderr)
+
+    def test_an_objdump_that_cannot_run_is_reported(self):
+        # as after a host upgrade: objdump can't load a shared library (Quake III's #594)
+        result = self.run_script(CLEAN, ["renderer/tr_altivec.c.obj"], "#!/bin/sh\n"
+                                 "echo 'objdump: error while loading shared libraries: libzstd.so.1' >&2\nexit 127\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("libzstd.so.1", result.stderr)
+        self.assertIn("check_retro68.sh", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_cmake_runs_it_before_makepef(self):
         cmake = (ROOT / "cmake/EtMac.cmake").read_text()
