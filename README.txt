@@ -1,3 +1,9 @@
+This tree ports the engine below to Mac OS 9, with the ET: Legacy mod linked in.
+docs/port-plan.md says what it is and where it stands; docs/building-mac-os9.md
+says how to build it, and CLAUDE.md how work on it is done. What follows is id's
+README from the GPL release, kept as released.
+
+
 Wolfenstein: Enemy Territory GPL source release
 ===============================================
 
