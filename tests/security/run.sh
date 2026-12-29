@@ -144,6 +144,18 @@ mkdir "$OUT/jpeg"
 for f in $JPEG; do "$CC" $FLAGS -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
 "$CC" $FLAGS tests/security/test_images.c src/renderer/tr_image_bmp.c src/renderer/tr_image_pcx.c src/renderer/tr_image_tga.c src/renderer/tr_image_jpeg.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/images"
 "$OUT/images"
+# SaveJPG, the screenshot writer, with the compressor the game links; its bit buffers are
+# unsigned too (13b74609), and a full buffer spills to scratch instead of past its end
+python3 - "$OUT/savejpg.inc" <<'J'
+import sys
+s=open('src/renderer/tr_image.c',encoding='latin-1').read()
+a=s.index('typedef struct {\n\tstruct jpeg_destination_mgr pub;')
+b=s.index('\n}\n',s.index('void SaveJPG('))+3
+open(sys.argv[1],'w',encoding='latin-1').write('#line %d "src/renderer/tr_image.c"\n'%(s.count('\n',0,a)+1)+s[a:b])
+J
+for f in jcapimin jchuff jcinit jccoefct jccolor jfdctflt jcdctmgr jcphuff jcmainct jcmarker jcmaster jcparam jcprepct jcsample; do "$CC" $FLAGS -c src/jpeg-6/$f.c -o "$OUT/jpeg/$f.c.o"; done
+"$CC" $FLAGS "-DSAVEJPG_INC=\"$OUT/savejpg.inc\"" tests/security/test_jpeg_save.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/jpeg_save"
+"$OUT/jpeg_save"
 # Shader, skin and font parsing, and what shaders do when drawn: the tests include the
 # real renderer files, and the linker drops what they do not reach. float-cast-overflow
 # is not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints

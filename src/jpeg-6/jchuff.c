@@ -27,7 +27,7 @@
  */
 
 typedef struct {
-	INT32 put_buffer;   /* current bit-accumulation buffer */
+	unsigned long put_buffer;   /* current bit-accumulation buffer */
 	int put_bits;       /* # of bits now in it */
 	int last_dc_val[MAX_COMPS_IN_SCAN]; /* last DC coef for each component */
 } savable_state;
@@ -274,7 +274,7 @@ LOCAL boolean
 emit_bits( working_state * state, unsigned int code, int size ) {
 /* Emit some bits; return TRUE if successful, FALSE if must suspend */
 /* This routine is heavily used, so it's worth coding tightly. */
-	register INT32 put_buffer = (INT32) code;
+	register unsigned long put_buffer = (unsigned long) code;
 	register int put_bits = state->cur.put_bits;
 
 	/* if size is 0, caller used an invalid Huffman table entry */
@@ -282,7 +282,7 @@ emit_bits( working_state * state, unsigned int code, int size ) {
 		ERREXIT( state->cinfo, JERR_HUFF_MISSING_CODE );
 	}
 
-	put_buffer &= ( ( (INT32) 1 ) << size ) - 1; /* mask off any extra bits in code */
+	put_buffer &= ( 1UL << size ) - 1; /* mask off any extra bits in code */
 
 	put_bits += size;   /* new number of bits in buffer */
 

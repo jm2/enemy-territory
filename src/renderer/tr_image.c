@@ -1044,9 +1044,19 @@ typedef my_destination_mgr * my_dest_ptr;
  * before any data is actually written.
  */
 
+/*
+ * SaveJPG's buffer holds 4 bytes a pixel. A baseline JPEG at 4:2:0 needs at most 3,
+ * and 2 KB of tables, so only a screen under about 1,000 pixels fills it. When it
+ * fills, the rest goes to scratch and nothing is written: empty_output_buffer used
+ * to return with no new space, and the marker writer stepped past the end.
+ */
+static qboolean jpegOverflow;
+static JOCTET jpegSpill[4096];
+
 void init_destination( j_compress_ptr cinfo ) {
 	my_dest_ptr dest = (my_dest_ptr) cinfo->dest;
 
+	jpegOverflow = qfalse;
 	dest->pub.next_output_byte = dest->outfile;
 	dest->pub.free_in_buffer = dest->size;
 }
@@ -1076,6 +1086,9 @@ void init_destination( j_compress_ptr cinfo ) {
  */
 
 boolean empty_output_buffer( j_compress_ptr cinfo ) {
+	jpegOverflow = qtrue;
+	cinfo->dest->next_output_byte = jpegSpill;
+	cinfo->dest->free_in_buffer = sizeof( jpegSpill );
 	return TRUE;
 }
 
@@ -1315,7 +1328,11 @@ void SaveJPG( char * filename, int quality, int image_width, int image_height, u
 
 	jpeg_finish_compress( &cinfo );
 	/* After finish_compress, we can close the output file. */
-	ri.FS_WriteFile( filename, out, hackSize );
+	if ( jpegOverflow ) {
+		ri.Printf( PRINT_WARNING, "WARNING: SaveJPG: %s needs more than %i bytes, not written\n", filename, image_width * image_height * 4 );
+	} else {
+		ri.FS_WriteFile( filename, out, hackSize );
+	}
 
 	ri.Hunk_FreeTempMemory( out );
 
