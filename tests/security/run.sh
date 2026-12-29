@@ -138,10 +138,10 @@ R
 "$CC" $FLAGS "-DHUNK_INC=\"$OUT/hunk.inc\"" "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_READ_INC=\"$OUT/fs_read.inc\"" tests/security/test_fs_read.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_read"
 "$OUT/fs_read"
 JPEG=$(for f in jdapimin jdapistd jdatasrc jdcoefct jdcolor jddctmgr jdhuff jdinput jdmainct jdmarker jdmaster jdpostct jdsample jerror jmemmgr jmemnobs jutils jcomapi jidctflt; do echo src/jpeg-6/$f.c; done)
-# libjpeg's Huffman reader shifts its bit buffer through the sign bit by design. Harmless: its
-# memory errors are what matter, so only that check is off for it.
+# libjpeg's Huffman reader shifted its bit buffer through the sign bit; it is unsigned now
+# (Q3A 13b74609), so the decoder builds with every check on
 mkdir "$OUT/jpeg"
-for f in $JPEG; do "$CC" $FLAGS -fno-sanitize=shift,signed-integer-overflow -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
+for f in $JPEG; do "$CC" $FLAGS -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
 "$CC" $FLAGS tests/security/test_images.c src/renderer/tr_image_bmp.c src/renderer/tr_image_pcx.c src/renderer/tr_image_tga.c src/renderer/tr_image_jpeg.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/images"
 "$OUT/images"
 # Shader, skin and font parsing, and what shaders do when drawn: the tests include the
