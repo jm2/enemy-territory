@@ -1375,10 +1375,11 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 						fsh[*file].handleFiles.file.z = unzReOpen( pak->pakFilename, pak->handle );
 						if ( fsh[*file].handleFiles.file.z == NULL ) {
 							// retail quit the game here, as when the system has no file
-							// left to open; the caller sees a missing file instead
-							Com_Printf( S_COLOR_YELLOW "WARNING: couldn't reopen %s for %s\n", pak->pakFilename, filename );
+							// left to open; the caller sees a missing file instead. The slot is
+							// cleared first: the warning can open etconsole.log in it.
 							Com_Memset( &fsh[*file], 0, sizeof( fsh[*file] ) );
 							*file = 0;
+							Com_Printf( S_COLOR_YELLOW "WARNING: couldn't reopen %s for %s\n", pak->pakFilename, filename );
 							return -1;
 						}
 					} else {

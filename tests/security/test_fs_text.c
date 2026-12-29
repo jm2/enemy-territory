@@ -17,7 +17,8 @@
 #include "../../src/qcommon/unzip.h"
 
 void QDECL Com_Error( int code, const char *fmt, ... ) { fprintf( stderr, "FAIL: unexpected Com_Error: %s\n", fmt ); exit( 2 ); }
-void QDECL Com_Printf( const char *fmt, ... ) {}
+static void ( *onPrint )( void );
+void QDECL Com_Printf( const char *fmt, ... ) { if ( onPrint ) { onPrint(); } }
 void QDECL Com_DPrintf( const char *fmt, ... ) {}
 void Com_Memset( void *d, const int v, const size_t c ) { memset( d, v, c ); }
 void Com_Memcpy( void *d, const void *s, const size_t c ) { memcpy( d, s, c ); }
@@ -83,6 +84,16 @@ int unzSetCurrentFileInfoPosition( unzFile file, unsigned long pos ) { return UN
 int FS_filelength( fileHandle_t f ) { fclose( fsh[f].handleFiles.file.o ); return 1; }
 
 #include FS_TEXT_INC
+
+/* the console log as Com_VPrintf opens it, on the first print once logfile is set */
+static char logMark;
+static fileHandle_t logHandle;
+static void OpenLog( void ) {
+	if ( !logHandle ) {
+		logHandle = FS_HandleForFile();
+		fsh[logHandle].handleFiles.file.o = (FILE *)&logMark;
+	}
+}
 
 static void Check( int ok, const char *what, const char *name ) {
 	if ( !ok ) {
@@ -453,9 +464,14 @@ static void Configs( void ) {
 	{
 		fileHandle_t f = 99;
 
+		/* its warning may be the print that opens the console log */
+		onPrint = OpenLog;
 		Check( FS_FOpenFileRead( name, &f, qtrue ) == -1 && !f, "a failed reopen is a missing file", name );
+		onPrint = NULL;
+		Check( logHandle && fsh[logHandle].handleFiles.file.o == (FILE *)&logMark && !fsh[logHandle].zipFile,
+			"the console log opened by its warning keeps its handle", name );
 		for ( k = 0; k < MAX_FILE_HANDLES; k++ ) {
-			Check( !fsh[k].handleFiles.file.z && !fsh[k].zipFile, "a failed reopen leaves no handle", name );
+			Check( k == logHandle || ( !fsh[k].handleFiles.file.z && !fsh[k].zipFile ), "a failed reopen leaves no handle", name );
 		}
 		Check( FS_FOpenFileRead( name, &f, qfalse ) == OTHER && f, "a shared open needs no reopen", name );
 		memset( fsh, 0, sizeof( fsh ) );
