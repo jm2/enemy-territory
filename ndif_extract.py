@@ -26,6 +26,7 @@ Anything that does not fit (a chunk that does not fill its sectors, an extent
 outside the volume, a broken B-tree, a name that could leave DEST) stops the
 extraction with an error and a nonzero exit status.
 """
+import ntpath
 import os
 import struct
 import sys
@@ -241,8 +242,11 @@ def output_name(name):
     """The file system name unar gives an HFS+ name: a "/" becomes "_", which
     is why the SDK's GL/gl.h is GL_gl.h after setup."""
     name = unicodedata.normalize("NFC", name).replace("/", "_")
+    # ntpath on every host: on Windows, "D:name" joins as relative to drive D:
+    # and drops the destination folder
     need(name not in ("", ".", "..") and "\0" not in name and os.sep not in name and
-         (os.altsep is None or os.altsep not in name), "unsafe file name %r" % name)
+         (os.altsep is None or os.altsep not in name) and not ntpath.splitdrive(name)[0],
+         "unsafe file name %r" % name)
     return name
 
 

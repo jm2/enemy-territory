@@ -10,7 +10,9 @@ The same pinned Retro68 as the Quake III port (`retro68-versions.txt`, GCC 12.2.
 works too, with `tools/Retro68-src/Console` and
 `tools/Retro68-src/InterfacesAndLibraries/SharedLibraries` beside it.
 
-`setup_retro68.sh` and `retro68-versions.txt` are Quake III's, unchanged (through its #607). The
+`setup_retro68.sh` and `retro68-versions.txt` are Quake III's, unchanged (through its #607), and so is
+`ndif_extract.py` but for one check: it also refuses a name that Windows would read as on another
+drive (`D:name`), which would land outside the folder it extracts to. The
 file pins the Retro68 commit, its submodules and the SHA-256 of each SDK archive. Each SDK comes
 from either of two archives, each with its own pin, in any mix:
 

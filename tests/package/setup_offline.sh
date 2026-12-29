@@ -30,6 +30,10 @@
 #     download.
 #   - When the original cannot be downloaded, its alternate is, and both
 #     names appear in the wget diagnostic when neither is cached.
+#   - An alternate on a Macintosh Repository download page is fetched by
+#     posting the page's form, with its token escaped and its cookie; a page
+#     with no form stops setup before anything is extracted. (These two cases
+#     are this tree's; Quake III's copy at 3a7768c has none.)
 #
 # ET_SCRIPTS_UNDER_TEST (default: the repository root) names the directory
 # whose setup_retro68.sh is tested, so a modified copy can be checked against
@@ -200,14 +204,40 @@ STUB
     } > "$root/tools/Retro68-src/build-toolchain.bash"
 
     # wget -O OUT URL: copies the fixture named like the URL. Only on PATH
-    # when a case adds ROOT/wget-stub.
+    # when a case adds ROOT/wget-stub. A Macintosh Repository URL is a
+    # download page: fetched with --save-cookies, it is fixtures/form-page.html
+    # and the cookie "session=fixture"; posted to with --post-data, it is
+    # fixtures/form-file, only with that cookie loaded and the post data in
+    # fixtures/form-post. Each post's data goes to logs/post.log.
     {
         printf '#!/bin/bash\nroot=%q\n' "$root"
         cat <<'STUB'
-out="" prev=""
-for arg; do [ "$prev" = "-O" ] && out="$arg"; prev="$arg"; done
+out="" prev="" save="" load="" post=""
+for arg; do
+    case "$prev" in
+        -O) out="$arg" ;;
+        --save-cookies) save="$arg" ;;
+        --load-cookies) load="$arg" ;;
+        --post-data) post="$arg" ;;
+    esac
+    prev="$arg"
+done
 url="${!#}"
 echo "wget $url" >> "$root/logs/wget.log"
+case "$url" in
+    https://www.macintoshrepository.org/*)
+        if [ -n "$post" ]; then
+            echo "$post" >> "$root/logs/post.log"
+            [ -n "$load" ] && grep -q -x -F "session=fixture" "$load" 2> /dev/null &&
+                [ "$post" = "$(cat "$root/fixtures/form-post" 2> /dev/null)" ] || exit 8
+            cp "$root/fixtures/form-file" "$out" 2> /dev/null || exit 8
+        else
+            [ -n "$save" ] && echo "session=fixture" > "$save"
+            cp "$root/fixtures/form-page.html" "$out" 2> /dev/null || exit 8
+        fi
+        exit 0
+        ;;
+esac
 cp "$root/fixtures/${url##*/}" "$out" 2> /dev/null || exit 8
 STUB
     } > "$root/wget-stub/wget"
@@ -474,6 +504,49 @@ grep -q -F "Error: could not obtain $ET_MPW_FILE or $ET_MPW_ALT_FILE." "$ET_OUT"
     pass "neither MPW archive downloadable: setup stops before extracting anything" ||
     fail "neither MPW archive downloadable: setup stops before extracting anything"
 ET_EXTRACTED=""
+
+# --- A Macintosh Repository alternate comes through its download page's form. ---
+# The page's token has the characters setup must escape (+, / and =), and its
+# action URL an &amp;.
+ET_FORM_URL="https://www.macintoshrepository.org/download.php?id=20277"
+ET_FORM_ACTION="https://www.macintoshrepository.org/download.php?id=20277&t=1"
+form_root() { # ROOT: the MPW original cannot be downloaded; its alternate is on a download page
+    local root="$1"
+    make_setup_root "$root"
+    rm "$root/fixtures/$ET_MPW_FILE"
+    sed -i "s|^MPW_ALT_URL=.*|MPW_ALT_URL=$ET_FORM_URL|" "$root/retro68-versions.txt"
+    cp "$root/fixtures/$ET_MPW_ALT_FILE" "$root/fixtures/form-file"
+    printf '%s\n' "d=ab%2Bc%2Fd%3D&via_http=1" > "$root/fixtures/form-post"
+    cache "$root" tools "$ET_OPENGL_FILE"
+}
+
+ET_EXTRACTED="tools/$ET_MPW_ALT_FILE tools/$ET_OPENGL_FILE"
+form_root "$ROOT"
+cat > "$ROOT/fixtures/form-page.html" <<'PAGE'
+<html><body>
+<form id="d_form1" action="https://www.macintoshrepository.org/download.php?id=20277&amp;t=1" method="post">
+<input type="hidden" name="d" value="ab+c/d=">
+<input type="submit" value="Download">
+</form>
+</body></html>
+PAGE
+run_setup "$ROOT" wget
+expect_complete "an alternate on a Macintosh Repository page: setup posts its form with the page's cookie" \
+    "$ROOT" "$ET_MPW_URL" "$ET_FORM_URL" "$ET_FORM_ACTION"
+[ "$(cat "$ROOT/logs/post.log" 2> /dev/null)" = "d=ab%2Bc%2Fd%3D&via_http=1" ] &&
+    [ -z "$(find "$ROOT/tools" -maxdepth 1 \( -name '*.cookies' -o -name '*.page' \))" ] &&
+    pass "the form's token is escaped, and the page and cookie are removed" ||
+    fail "the form's token is escaped, and the page and cookie are removed" \
+        "posted [$(cat "$ROOT/logs/post.log" 2> /dev/null)]; left: $(find "$ROOT/tools" -maxdepth 1 \( -name '*.cookies' -o -name '*.page' \) | tr '\n' ' ')"
+ET_EXTRACTED=""
+
+form_root "$ROOT"
+printf '<html><body>No form today.</body></html>\n' > "$ROOT/fixtures/form-page.html"
+run_setup "$ROOT" wget
+grep -q -F "$ET_FORM_URL showed no download form" "$ET_OUT" && [ "$ET_STATUS" -eq 1 ] &&
+    [ ! -e "$ROOT/logs/post.log" ] && [ ! -e "$ROOT/logs/unar.log" ] && [ ! -e "$ROOT/logs/build-toolchain.log" ] &&
+    pass "a download page with no form: setup posts nothing and stops before extracting anything" ||
+    fail "a download page with no form: setup posts nothing and stops before extracting anything"
 
 if [ "$ET_FAILED" -ne 0 ]; then
     echo "setup_retro68.sh offline tests FAILED"

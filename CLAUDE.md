@@ -59,7 +59,8 @@ the first four.
 On 2026-12-29 those four passed in such a container, the security runner in under three minutes.
 `tests/package/setup_offline.sh`, added later that day, links the host's programs into a PATH of
 its own, so an `rm` wrapper first on PATH (Claude Code's cloud sessions have one) leaves setup
-with no `rm`: 15 of its 22 cases then fail with status 127, as Quake III's own copy does.
+with no `rm`: 17 of its 25 checks then fail with status 127 or for files that `rm` would have
+removed. Quake III's own copy, without this tree's two download-form cases, fails 15 of 22 there.
 `powerpc-linux-gnu-gcc-12` with the Mac build's flags is also the closest stand-in for Retro68's
 GCC 12.2 when checking for warnings. The Mac build itself needs Retro68 in `tools/`
 (`./setup_retro68.sh`, then `./build_mac.sh`).

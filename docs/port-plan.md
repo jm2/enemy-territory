@@ -142,7 +142,7 @@ the Mac's fixed partition, on top of the hunk.
 | `mac_syscalls.c` | `mac/mac_files.cpp` | Copy unchanged, as far as possible |
 | `mac_bootlog.*`, `mac_crash.c` | none | Copy unchanged |
 | `mac_local.h`, `macprefix.h`, `mac_resources.r`, icons | `MacPrefix*.h`, `Wolfenstein ET.rsrc`, `Icon.icns` | Adapt; new creator code, ET icons, partition size |
-| `cmake/`, `setup_retro68.*`, `check_retro68.*`, `retro68-versions.txt`, `ndif_extract.py` | none | Copy, rename targets. Same pinned toolchain. `setup_retro68.sh`, `retro68-versions.txt` and `ndif_extract.py` are kept the same as Quake III's |
+| `cmake/`, `setup_retro68.*`, `check_retro68.*`, `retro68-versions.txt`, `ndif_extract.py` | none | Copy, rename targets. Same pinned toolchain. `setup_retro68.sh` and `retro68-versions.txt` are kept the same as Quake III's, and `ndif_extract.py` too but for its drive-name check (`docs/security-provenance.md`, the #607 row) |
 | `mac_app.py`, `macbinary_encode.py`, `create_appledouble.py`, `mac_symbolize.py` | none | Copy |
 | `cmake/static_modules.py`, `vm_static.c` | none | Copy. Needed in ET too: a DLL reload starts fresh, a static module does not |
 
