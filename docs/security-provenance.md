@@ -150,7 +150,19 @@ it, and what has not been done. A cross-build proves only that code compiles.
   with the map.
 - Every loader of server pk3 content now has its array bounds checked, but not all of Q3A's
   validation. A shader body missing its `}` still hides a next shader whose name has no `/`. BSP loading is
-  preflighted.
+  preflighted. An audit of Q3A's pk3 validation documents against this tree, on 2026-12-29, found
+  the gaps that the Done rows of that date close: list paths, a shader stage with no image,
+  skin quotes, font metrics, `legacy`'s text fitting and chat lines, leaves of no area or
+  cluster, waveforms, the grid plane warning flood, `FS_ReadFile`'s drop, non-finite patch
+  planes and model floats, the 32nd light bit, JPEG bit buffers and the screenshot buffer, a
+  failed unique reopen and the handle calls. The font and model checks have not been run
+  against the retail data, which was not in that container (see their rows).
+- `R_StitchAllPatches` compares every pair of patches in one LOD group, edge point by edge
+  point, and a map chooses its groups. On the x86 host at `-O2`, one group of 1,000 17x17 grids
+  took 10.7 s and of 4,000 took 177 s (3x3 grids: 0.15 and 2.6 s); a G3 or G4 is several times
+  slower, and Mac OS 9 cannot interrupt the load. Q3A has the same loop and leaves it open. A
+  work cap would end it, but needs the retail maps' largest groups to set without leaving their
+  cracks unstitched; skipping the stitch only shows LOD cracks.
   `inflate` itself is zlib 1.1.3 with the fix above and has only had the mutation test. Q3A has a long validation series (`docs/review-*`
   there). **A malicious server's pk3 remains the largest open risk**, and `sv_pure` does not
   defend a client against it.

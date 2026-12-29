@@ -56,7 +56,7 @@ Facts that decide many of these:
 In a fresh Ubuntu container, `apt-get install gcc make python3 cmake git libgl-dev genisoimage
 gcc-powerpc-linux-gnu gcc-12-powerpc-linux-gnu libc6-dev-powerpc-cross qemu-user-static` provides
 the first four.
-On 2026-12-28 those four passed in such a container, the security runner in under three minutes.
+On 2026-12-29 those four passed in such a container, the security runner in under three minutes.
 `powerpc-linux-gnu-gcc-12` with the Mac build's flags is also the closest stand-in for Retro68's
 GCC 12.2 when checking for warnings. The Mac build itself needs Retro68 in `tools/`
 (`./setup_retro68.sh`, then `./build_mac.sh`).
