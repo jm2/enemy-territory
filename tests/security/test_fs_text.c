@@ -1,5 +1,5 @@
 /* files.c, extracted: FS_ListFilteredFiles with an empty path or no memory left;
- * the order FS_AddGameDirectory loads pk3s in, and how many; the download list
+ * a list path too long for FS_ReturnPath's buffer; the order FS_AddGameDirectory loads pk3s in, and how many; the download list
  * FS_ComparePaks makes; and the key files
  * (etkey, rtcwkey) refused by name in any letter case to the read guard, the
  * existence probe, FS_FOpenFileWrite, FS_FOpenFileAppend and FS_Rename, while
@@ -121,6 +121,55 @@ static void ListEmpty( void ) {
 	free( list );
 	free( empty );
 	printf( "list empty path: passed\n" );
+}
+
+/* a list path of MAX_ZPATH characters or more, from a module or "dir": FS_ReturnPath
+ * strcpy'd it into its caller's 256-byte stack buffer. Such a path lists nothing; a
+ * shorter one lists as before. FS_ReturnPath itself is bounded whatever it is given. */
+static void ListLong( void ) {
+	static fileInPack_t files[2] = { { "scripts/a.shader" }, { "b.cfg" } };
+	static pack_t pak;
+	static searchpath_t pakPath = { NULL, &pak, NULL };
+	static const int lengths[] = { 255, 256, 400, 4096 };
+	static const char *names[] = { "b.cfg", "scripts/a.shader", "a/b/c.txt", "/" };
+	char *path, *zpath, **list;
+	int n, i, len, depth;
+
+	pak.numfiles = 2;
+	pak.buildBuffer = files;
+	fs_searchpaths = &pakPath;
+	for ( i = 0; i < (int)( sizeof( lengths ) / sizeof( lengths[0] ) ); i++ ) {
+		path = malloc( lengths[i] + 1 );
+		memset( path, 'a', lengths[i] );
+		memcpy( path, "scripts/", 8 );
+		path[lengths[i]] = 0;
+		list = FS_ListFilteredFiles( path, "shader", NULL, &n );
+		Check( !list && !n, lengths[i] < MAX_ZPATH ? "a 255-character path lists no match" : "a long path lists nothing", "scripts/aaa..." );
+		zpath = malloc( MAX_ZPATH );  /* exactly the caller's size, on the heap so ASan sees its end */
+		memset( zpath, 'x', MAX_ZPATH );
+		path[100] = '/';
+		len = FS_ReturnPath( path, zpath, &depth );
+		Check( len == 100 && depth == 2 && strlen( zpath ) == 100 && !strncmp( zpath, path, 100 ) && zpath[101] == 'x',
+			   "only the directory part is copied", "scripts/aaa.../aaa" );
+		path[lengths[i] - 1] = '/';
+		len = FS_ReturnPath( path, zpath, &depth );
+		Check( len == lengths[i] - 1 && depth == 3 && strlen( zpath ) == ( len < MAX_ZPATH ? len : MAX_ZPATH - 1 ),
+			   "a directory part too long for zpath is cut", "scripts/aaa.../aaa/" );
+		free( zpath );
+		free( path );
+	}
+	zpath = malloc( MAX_ZPATH );
+	for ( i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		len = FS_ReturnPath( names[i], zpath, &depth );
+		Check( len == (int)( strrchr( names[i], '/' ) ? strrchr( names[i], '/' ) - names[i] : 0 ) && (int)strlen( zpath ) == len &&
+			   !strncmp( zpath, names[i], len ), "a pk3 name's directory part", names[i] );
+	}
+	free( zpath );
+	list = FS_ListFilteredFiles( "scripts", "shader", NULL, &n );
+	Check( n == 1 && !strcmp( list[0], "a.shader" ), "a short path still lists", "scripts" );
+	free( list[0] );
+	free( list );
+	printf( "list long path: passed\n" );
 }
 
 /* a pk3 can have more names than the zone has room for */
@@ -403,7 +452,7 @@ static void Configs( void ) {
 
 int main( int argc, char **argv ) {
 	static const struct { const char *name; void ( *run )( void ); } cases[] = {
-		{ "list", ListEmpty }, { "listfull", ListFull }, { "paks", Paks }, { "needed", Needed }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
+		{ "list", ListEmpty }, { "listlong", ListLong }, { "listfull", ListFull }, { "paks", Paks }, { "needed", Needed }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
 		{ "pakwrite", PakWrite }, { "configs", Configs },
 	};
 	char p[MAX_OSPATH * 2];

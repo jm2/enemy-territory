@@ -2433,7 +2433,7 @@ DIRECTORY SCANNING FUNCTIONS
 #define MAX_FOUND_FILES 0x1000
 
 static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
-	int len, at, newdep;
+	int len, at, newdep, copied;
 
 	newdep = 0;
 	zpath[0] = 0;
@@ -2448,8 +2448,11 @@ static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
 		}
 		at++;
 	}
-	strcpy( zpath, zname );
-	zpath[len] = 0;
+	// zpath is MAX_ZPATH bytes: copy only the directory part, bounded whatever the
+	// caller passed; this runs once per pk3 entry, so write no more than needed
+	copied = len < MAX_ZPATH ? len : MAX_ZPATH - 1;
+	Com_Memcpy( zpath, zname, copied );
+	zpath[copied] = 0;
 	*depth = newdep;
 
 	return len;
@@ -2508,7 +2511,9 @@ char **FS_ListFilteredFiles( const char *path, const char *extension, char *filt
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !path ) {
+	// a list path is a qpath, shorter than MAX_ZPATH; the modules and "dir" pass any
+	// length, and a longer one wrote past zpath in FS_ReturnPath
+	if ( !path || strlen( path ) >= MAX_ZPATH ) {
 		*numfiles = 0;
 		return NULL;
 	}
