@@ -8,10 +8,23 @@
 # toolchain's commit and whether it matches this file in
 # build_mac/<name>.manifest.txt.
 #
+# Each SDK comes from either of two archives, each pinned by its own SHA-256:
+# the Macintosh Garden archive (MPW_*, OPENGL_*) or the Macintosh Repository
+# copy of the same SDK (MPW_ALT_*, OPENGL_ALT_*). Setup uses whichever it
+# finds first, and the two may be mixed. The Macintosh Garden URLs answered
+# 404 in December 2026. The alternates are accepted because a toolchain built
+# from them cross-builds both products with no new warnings, not because they
+# hold the same bytes: InterfacesAndLibraries.zip is MPW's
+# Interfaces&Libraries folder (Universal Interfaces 3.4), and
+# OpenGL_SDK_1.2.img_.bin is Apple's Disk Copy image of the OpenGL SDK 1.2
+# volume, which ndif_extract.py reads. A URL of the form
+# https://www.macintoshrepository.org/download.php?id=N is that site's
+# download page; setup posts its download form, as a browser does.
+#
 # Retro68 83b9c8d2c5 builds GCC 12.2.0; every PPC build since 2026-09-23 used
-# it. The digests are those of the archives that toolchain's
-# InterfacesAndLibraries were extracted from. To move to another commit,
-# change RETRO68_COMMIT and every RETRO68_SUBMODULE line together
+# it. MPW_SHA256 and OPENGL_SHA256 are the digests of the archives that
+# toolchain's InterfacesAndLibraries were extracted from. To move to another
+# commit, change RETRO68_COMMIT and every RETRO68_SUBMODULE line together
 # (`git submodule status --recursive` in the new checkout), then rebuild the
 # toolchain.
 #
@@ -31,3 +44,11 @@ MPW_SHA256=6c7b69c8533ceb797cc306cf7ab20ccb3eb139c6a441d2d7d52fcc8bc326fbdf
 OPENGL_FILE=OpenGL_SDK_1.2.sit
 OPENGL_URL=https://download.macintoshgarden.org/apps/OpenGL_SDK_1.2.sit
 OPENGL_SHA256=5327d9253ca60f48d8f6e5d826f861ef463ba22c721539e17c8d4e89a7543216
+
+# The alternates (www.macintoshrepository.org items 20277 and 20119).
+MPW_ALT_FILE=InterfacesAndLibraries.zip
+MPW_ALT_URL=https://www.macintoshrepository.org/download.php?id=20277
+MPW_ALT_SHA256=ef35fa4f744c5ecc85566a08a81ddeba0b048f484ca33e1f6720f4a11bf8af84
+OPENGL_ALT_FILE=OpenGL_SDK_1.2.img_.bin
+OPENGL_ALT_URL=https://www.macintoshrepository.org/download.php?id=20119
+OPENGL_ALT_SHA256=346759285d354f40bc333bc13110f39f1829297996054df0438ef33515978469

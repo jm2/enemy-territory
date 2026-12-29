@@ -57,6 +57,9 @@ In a fresh Ubuntu container, `apt-get install gcc make python3 cmake git libgl-d
 gcc-powerpc-linux-gnu gcc-12-powerpc-linux-gnu libc6-dev-powerpc-cross qemu-user-static` provides
 the first four.
 On 2026-12-29 those four passed in such a container, the security runner in under three minutes.
+`tests/package/setup_offline.sh`, added later that day, links the host's programs into a PATH of
+its own, so an `rm` wrapper first on PATH (Claude Code's cloud sessions have one) leaves setup
+with no `rm`: 15 of its 22 cases then fail with status 127, as Quake III's own copy does.
 `powerpc-linux-gnu-gcc-12` with the Mac build's flags is also the closest stand-in for Retro68's
 GCC 12.2 when checking for warnings. The Mac build itself needs Retro68 in `tools/`
 (`./setup_retro68.sh`, then `./build_mac.sh`).

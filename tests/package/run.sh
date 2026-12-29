@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# package_mac.sh must refuse missing or wrong game data before a long build starts.
+# package_mac.sh must refuse missing or wrong game data before a long build starts; and the
+# toolchain setup and image tools.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export TMPDIR="${TMPDIR:-/var/tmp}"
@@ -31,6 +32,10 @@ if python3 "$ROOT/cmake/mac_partition.py" host --root "$T/tree" >/dev/null 2>&1;
 fi
 # the install image Disk Copy mounts
 python3 -I -B "$ROOT/tests/package/test_ndif_image.py" 2>"$T/ndif.log" || { cat "$T/ndif.log"; echo "FAIL: ndif image"; fails=1; }
+# the OpenGL SDK's disk image, which setup_retro68.sh extracts when it has the alternate
+python3 -I -B "$ROOT/tests/package/test_ndif_extract.py" 2>"$T/ndifx.log" || { cat "$T/ndifx.log"; echo "FAIL: ndif extract"; fails=1; }
+# setup_retro68.sh with each SDK's original or alternate, cached or not, with no real download
+bash "$ROOT/tests/package/setup_offline.sh" >"$T/setup.log" 2>&1 || { cat "$T/setup.log"; echo "FAIL: setup offline"; fails=1; }
 # the same build at two times, and in two directories
 python3 -I -B "$ROOT/tests/package/test_reproducible.py" 2>"$T/dates.log" || { cat "$T/dates.log"; echo "FAIL: reproducible dates"; fails=1; }
 probe() { # source dir, build dir: compile a file that names itself, with EtPrefixMap.cmake's options
