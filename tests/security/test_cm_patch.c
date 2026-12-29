@@ -327,8 +327,11 @@ static void SquashedSegment( void ) {
 			}
 		}
 	}
+	CM_TakeGridPlaneMisses();
 	Check( Preflight( 3, 5, points, sizes ) == NULL, "a segment on a line passes the preflight" );
+	Check( CM_TakeGridPlaneMisses() == 3 && CM_TakeGridPlaneMisses() == 0, "the preflight counts its edges with no plane, once" );
 	pc = CM_GeneratePatchCollide( 3, 5, points, qtrue );
+	Check( CM_TakeGridPlaneMisses() == 3, "the build counts the same edges" );
 	Check( pc && pc->numFacets >= 1 && sizes[1] == pc->numFacets * (int)sizeof( facet_t ) &&
 		   sizes[2] == pc->numPlanes * (int)sizeof( patchPlane_t ) && !zoneLive, "a segment on a line loads, its flat cells dropped" );
 	for ( i = 0; i < pc->numFacets; i++ ) {

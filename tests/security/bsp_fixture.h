@@ -61,7 +61,19 @@ void QDECL Com_Error( int level, const char *fmt, ... ) {
 	drops++;
 	longjmp( dropJump, 1 );
 }
-void QDECL Com_Printf( const char *fmt, ... ) { (void)fmt; }
+/* the loaders' warnings: how many of them, and the last */
+int fixtureWarnings;
+char fixtureWarning[256];
+void QDECL Com_Printf( const char *fmt, ... ) {
+	va_list args;
+	if ( strncmp( fmt, "WARNING", 7 ) ) {
+		return;
+	}
+	va_start( args, fmt );
+	vsnprintf( fixtureWarning, sizeof( fixtureWarning ), fmt, args );
+	va_end( args );
+	fixtureWarnings++;
+}
 void QDECL Com_DPrintf( const char *fmt, ... ) { (void)fmt; }
 void Com_Memset( void *d, const int v, const size_t c ) { memset( d, v, c ); }
 void Com_Memcpy( void *d, const void *s, const size_t c ) { memcpy( d, s, c ); }

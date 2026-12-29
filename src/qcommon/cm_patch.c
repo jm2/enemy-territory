@@ -646,6 +646,23 @@ static int CM_PointOnPlaneSide( float *p, int planeNum ) {
 	return SIDE_ON;
 }
 
+// the cell edges CM_GridPlane found no plane for, since CM_TakeGridPlaneMisses last asked
+static int gridPlaneMisses;
+
+/*
+==================
+CM_TakeGridPlaneMisses
+
+How many cell edges CM_GridPlane found no plane for since the last call.
+==================
+*/
+int CM_TakeGridPlaneMisses( void ) {
+	int misses = gridPlaneMisses;
+
+	gridPlaneMisses = 0;
+	return misses;
+}
+
 /*
 ==================
 CM_GridPlane
@@ -664,8 +681,10 @@ static int  CM_GridPlane( int gridPlanes[MAX_GRID_SIZE][MAX_GRID_SIZE][2], int i
 	}
 
 	// both triangles degenerate: ET 2.60 warns and goes on (Q3A drops); the
-	// cell's facet has no surface plane, so CM_ValidateFacet discards it
-	Com_Printf( "WARNING: CM_GridPlane unresolvable\n" );
+	// cell's facet has no surface plane, so CM_ValidateFacet discards it. ET
+	// printed a warning per edge, thousands for one patch, each a console line
+	// and a log write; the map's preflight now counts them and warns once
+	gridPlaneMisses++;
 	return -1;
 }
 

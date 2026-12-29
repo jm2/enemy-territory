@@ -291,20 +291,31 @@ static void B_BumpyPatch( void ) {
 	PatchGrid( 15, 15, 2, 32 );
 }
 
-static void B_SquashedPatch( void ) {
-	// a 3x5 patch whose first segment (rows 0-2) lies on one line: both triangles
+static void SquashedPatch( int width ) {
+	// a widthx5 patch whose first segment (rows 0-2) lies on one line: both triangles
 	// of its cells are degenerate, so CM_GridPlane finds no plane. ET 2.60 warns and
 	// loads (Q3A drops); the old edge-plane code then read planes[-1]
 	unsigned int v;
 	int i, j;
-	PatchGrid( 3, 5, 0, 0 );
+	PatchGrid( width, 5, 0, 0 );
 	for ( j = 0; j < 3; j++ ) {
-		for ( i = 0; i < 3; i++ ) {
-			v = LumpOfs( LUMP_DRAWVERTS ) + ( 21 + j * 3 + i ) * sizeof( drawVert_t );
+		for ( i = 0; i < width; i++ ) {
+			v = LumpOfs( LUMP_DRAWVERTS ) + ( 21 + j * width + i ) * sizeof( drawVert_t );
 			Float( v, i * 32.0f + j * 4.0f );
 			Float( v + 4, 0 );
 			Float( v + 8, 0 );
 		}
+	}
+}
+static void B_SquashedPatch( void ) { SquashedPatch( 3 ); }
+static void B_WideSquashedPatch( void ) {
+	// the same, 129 wide, and seven more surfaces naming it: ET 2.60 printed a
+	// warning for each of its many edges, at each build
+	unsigned int o, i;
+	SquashedPatch( 129 );
+	o = GrowLump( LUMP_SURFACES, sizeof( dsurface_t ), NUM_SURFS + 7 );
+	for ( i = NUM_SURFS; i < NUM_SURFS + 7; i++ ) {
+		memcpy( source + o + i * sizeof( dsurface_t ), source + o + S_PATCH * sizeof( dsurface_t ), sizeof( dsurface_t ) );
 	}
 }
 
@@ -517,6 +528,7 @@ static const budgetCase_t budgetCases[] = {
 	{ "hunk budget: 129x3 patch", B_WidePatch, NULL },
 	{ "hunk budget: 15x15 bumpy patch", B_BumpyPatch, NULL },
 	{ "patch segment on a line, as in ET 2.60", B_SquashedPatch, NULL },
+	{ "eight 129x5 patches with a segment on a line", B_WideSquashedPatch, NULL },
 	{ "kept builds: stacked patches", B_StackedPatches, NULL },
 	{ "patch with no finite planes", HugePatch, "unresolvable collision patch plane" },
 	{ "31x31 patch past MAX_FACETS", FacetsPastMax, "MAX_FACETS" },
@@ -538,8 +550,16 @@ static void BudgetCase( const budgetCase_t *c ) {
 		return;
 	}
 	cost = hunkCost;
+	fixtureWarnings = 0;
 	Check( LoaderTry( "maps/budget.bsp" ), "the map loads with room to spare" );
 	cost = hunkCost - cost;
+	if ( c->mutate == B_SquashedPatch || c->mutate == B_WideSquashedPatch ) {
+		printf( "    %d warnings: %s", fixtureWarnings, fixtureWarnings ? fixtureWarning : "\n" );
+		Check( fixtureWarnings == 1 && !strncmp( fixtureWarning, "WARNING: CM_GridPlane unresolvable: ", 36 ),
+			   "the map warns once of the edges with no plane" );
+		Check( c->mutate == B_SquashedPatch ? strstr( fixtureWarning, " in 1 patches" ) != NULL : strstr( fixtureWarning, " in 8 patches" ) != NULL,
+			   "counted in every patch" );
+	}
 	d = CollisionDigest();
 	for ( i = patches = 0; i < cm.numSurfaces; i++ ) {
 		patches += cm.surfaces[i] != NULL;
@@ -571,7 +591,7 @@ static void BudgetCase( const budgetCase_t *c ) {
 	} else if ( c->mutate == B_BumpyPatch ) {
 		printf( "    %d facets, %d planes\n", cm.surfaces[S_PATCH]->pc->numFacets, cm.surfaces[S_PATCH]->pc->numPlanes );
 		Check( cm.surfaces[S_PATCH]->pc->numFacets > 64, "a patch of many facets" );
-	} else if ( c->mutate == B_SquashedPatch ) {
+	} else if ( c->mutate == B_SquashedPatch || c->mutate == B_WideSquashedPatch ) {
 		printf( "    %d facets, %d planes\n", cm.surfaces[S_PATCH]->pc->numFacets, cm.surfaces[S_PATCH]->pc->numPlanes );
 		Check( cm.surfaces[S_PATCH]->pc->numFacets >= 1, "the rest of the patch is kept" );
 	}
