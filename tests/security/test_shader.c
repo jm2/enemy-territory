@@ -566,6 +566,38 @@ static void NonFinite( void ) {
 			(int)( sizeof( stageLines ) / sizeof( stageLines[0] ) ), (int)( sizeof( shaderLines ) / sizeof( shaderLines[0] ) ) );
 }
 
+/*
+A waveform with no function, and noise where the wave is read from a table: retail
+kept them, and TableForFunc dropped the game at the first draw. Each now refuses the
+shader. Noise for rgbGen and alphaGen, which handle it, is kept.
+*/
+static void Waveforms( void ) {
+	static const char *stageLines[] = { "rgbGen wave", "alphaGen wave", "tcMod stretch noise 0 1 0 1" };
+	static const char *shaderLines[] = {
+		"deformVertexes wave 100", "deformVertexes wave 100 noise 0 1 0 1",
+		"deformVertexes move 0 0 1", "deformVertexes move 0 0 1 noise 0 1 0 1",
+	};
+	char what[256];
+	int i;
+
+	for ( i = 0; i < (int)( sizeof( stageLines ) / sizeof( stageLines[0] ) ); i++ ) {
+		snprintf( what, sizeof( what ), "refused: stage '%s'", stageLines[i] );
+		Check( !Parse( "", stageLines[i] ), what );
+	}
+	for ( i = 0; i < (int)( sizeof( shaderLines ) / sizeof( shaderLines[0] ) ); i++ ) {
+		snprintf( what, sizeof( what ), "refused: '%s'", shaderLines[i] );
+		Check( !Parse( shaderLines[i], "" ), what );
+	}
+	Check( Parse( "", "rgbGen wave noise 0 1 0 1" ) && stages[0].rgbGen == CGEN_WAVEFORM && stages[0].rgbWave.func == GF_NOISE,
+		   "rgbGen noise kept" );
+	Check( Parse( "", "alphaGen wave noise 0.5 1 0 2" ) && stages[0].alphaGen == AGEN_WAVEFORM && stages[0].alphaWave.func == GF_NOISE,
+		   "alphaGen noise kept" );
+	Check( Parse( "", "tcMod stretch" ) && stages[0].bundle[0].texMods[0].type == TMOD_NONE, "a stretch with no parms is none, as retail" );
+	Check( Parse( "deformVertexes wave 100 sin", "" ) && shader.deforms[0].deformationWave.func == GF_SIN, "a wave with a function only warns" );
+	Check( Parse( "deformVertexes wave 100 bogus 0 1 0 1", "" ) && shader.deforms[0].deformationWave.func == GF_SIN, "an unknown function is sin, as retail" );
+	printf( "waveforms: no function, or noise read from a table, refused; noise colors kept\n" );
+}
+
 /* What retail takes stays as it was */
 static void Unchanged( void ) {
 	texModInfo_t *t;
@@ -1087,6 +1119,9 @@ int main( int argc, char **argv ) {
 	}
 	if ( Want( "unchanged" ) ) {
 		Unchanged();
+	}
+	if ( Want( "waveform" ) ) {
+		Waveforms();
 	}
 	if ( Want( "unreadable" ) ) {
 		Unreadable();

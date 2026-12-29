@@ -393,17 +393,24 @@ ParseWaveForm
 
 A missing parameter only warns and keeps what was read, as retail; an invalid
 number refuses the shader. All four values reach table indexes or color bytes.
+A missing function, and noise where the wave is read from a table (noise is
+only for rgbGen and alphaGen), also refuse it: retail kept them, and the first
+draw dropped the game in TableForFunc.
 ===================
 */
-static qboolean ParseWaveForm( char **text, waveForm_t *wave ) {
+static qboolean ParseWaveForm( char **text, waveForm_t *wave, qboolean noise ) {
 	char *token;
 
 	token = COM_ParseExt( text, qfalse );
 	if ( token[0] == 0 ) {
-		ri.Printf( PRINT_WARNING, "WARNING: missing waveform parm in shader '%s'\n", shader.name );
-		return qtrue;
+		ri.Printf( PRINT_WARNING, "WARNING: missing waveform function in shader '%s'\n", shader.name );
+		return qfalse;
 	}
 	wave->func = NameToGenFunc( token );
+	if ( wave->func == GF_NOISE && !noise ) {
+		ri.Printf( PRINT_WARNING, "WARNING: noise is not a waveform here, in shader '%s'\n", shader.name );
+		return qfalse;
+	}
 
 	// BASE, AMP, PHASE, FREQ
 	token = COM_ParseExt( text, qfalse );
@@ -575,6 +582,11 @@ static qboolean ParseTexMod( char *_text, shaderStage_t *stage ) {
 			return qtrue;
 		}
 		tmi->wave.func = NameToGenFunc( token );
+		// the stretch is read from a table: noise dropped the game at the first draw
+		if ( tmi->wave.func == GF_NOISE ) {
+			ri.Printf( PRINT_WARNING, "WARNING: noise is not a waveform here, in shader '%s'\n", shader.name );
+			return qfalse;
+		}
 
 		token = COM_ParseExt( text, qfalse );
 		if ( token[0] == 0 ) {
@@ -1015,7 +1027,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text ) {
 			}
 
 			if ( !Q_stricmp( token, "wave" ) ) {
-				if ( !ParseWaveForm( text, &stage->rgbWave ) ) {
+				if ( !ParseWaveForm( text, &stage->rgbWave, qtrue ) ) {
 					return qfalse;
 				}
 				stage->rgbGen = CGEN_WAVEFORM;
@@ -1070,7 +1082,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text ) {
 			}
 
 			if ( !Q_stricmp( token, "wave" ) ) {
-				if ( !ParseWaveForm( text, &stage->alphaWave ) ) {
+				if ( !ParseWaveForm( text, &stage->alphaWave, qtrue ) ) {
 					return qfalse;
 				}
 				stage->alphaGen = AGEN_WAVEFORM;
@@ -1387,7 +1399,7 @@ static qboolean ParseDeform( char **text ) {
 			}
 		}
 
-		if ( !ParseWaveForm( text, &ds->deformationWave ) ) {
+		if ( !ParseWaveForm( text, &ds->deformationWave, qfalse ) ) {
 			return qfalse;
 		}
 		ds->deformation = DEFORM_WAVE;
@@ -1431,7 +1443,7 @@ static qboolean ParseDeform( char **text ) {
 			}
 		}
 
-		if ( !ParseWaveForm( text, &ds->deformationWave ) ) {
+		if ( !ParseWaveForm( text, &ds->deformationWave, qfalse ) ) {
 			return qfalse;
 		}
 		ds->deformation = DEFORM_MOVE;
