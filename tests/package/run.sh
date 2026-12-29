@@ -78,11 +78,13 @@ build SOURCE_DATE_EPOCH=12345 "$nopath"
 # the toolchain cmake/Retro68.toolchain.cmake takes: the Retro68 on PATH only when tools/ has none
 build "PATH=$T/bin:$T/r68/bin:$HOST_PATH"
 [ "$(cat "$T/checked" 2>/dev/null)" = "$T/r68" ] || { echo "FAIL: build_mac.sh does not check the Retro68 on PATH"; fails=1; }
+[ -e "$T/epoch" ] || { echo "FAIL: build_mac.sh stops before cmake when the Retro68 on PATH passes"; fails=1; }
 mkdir -p "$F/tools/Retro68-build/bin"
 cp "$T/r68/bin/powerpc-apple-macos-gcc" "$F/tools/Retro68-build/bin/"
 build "PATH=$T/bin:$T/r68/bin:$HOST_PATH"
 [ "$(cat "$T/checked" 2>/dev/null)" = "$F/tools/Retro68-build" ] ||
     { echo "FAIL: build_mac.sh checks the Retro68 on PATH, not tools/Retro68-build"; fails=1; }
+[ -e "$T/epoch" ] || { echo "FAIL: build_mac.sh stops before cmake when tools/Retro68-build passes"; fails=1; }
 # a broken toolchain, or a check that could not run, stops the build before cmake
 for status in 1 3; do
     if build CHECK=$status "$nopath" || [ -e "$T/epoch" ] || ! grep -q "^Stopping before CMake" "$T/out"; then

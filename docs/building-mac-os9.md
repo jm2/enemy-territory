@@ -30,7 +30,9 @@ MakePEF, MakeImport and Rez. Without `--tools-only` it then links a small progra
 `build_mac.sh` runs it before CMake, as Quake III's does, on the toolchain that
 `cmake/Retro68.toolchain.cmake` will use: `tools/Retro68-build`, or else the Retro68 whose
 `powerpc-apple-macos-gcc` is on `PATH`. On any status but 0 the build stops there, with the
-check's message. `setup_retro68.sh` runs it with `--tools-only` before resuming a build into an
+check's message. A `build-mac` that CMake has configured keeps the compiler it found then, so the
+check can then pass on one toolchain while the build uses another: after switching toolchains, or
+building `tools/Retro68-build` where a Retro68 on `PATH` was used before, remove `build-mac`. `setup_retro68.sh` runs it with `--tools-only` before resuming a build into an
 existing `tools/`, and if it reports status 1, moves that toolchain aside and rebuilds it all. Run
 `bash check_retro68.sh [tools/Retro68-build]` by hand when the AltiVec check says objdump could
 not read an object.
