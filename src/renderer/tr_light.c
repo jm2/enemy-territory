@@ -81,7 +81,7 @@ void R_CullDlights( void ) {
 	{
 		if ( ( dl->flags & REF_DIRECTED_DLIGHT ) || R_CullPointAndRadius( dl->origin, dl->radius ) != CULL_OUT ) {
 			numDlights = i + 1;
-			dlightBits |= ( 1 << i );
+			dlightBits |= ( 1u << i );
 		}
 	}
 
@@ -131,7 +131,7 @@ void R_DlightBmodel( bmodel_t *bmodel ) {
 		}
 
 		// we need to check this light
-		mask |= 1 << i;
+		mask |= 1u << i;
 	}
 
 	// RF, this is why some dlights wouldn't light up bmodels

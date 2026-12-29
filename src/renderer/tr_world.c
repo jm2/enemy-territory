@@ -241,14 +241,14 @@ static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 	return dlightBits;
 
 	for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
-		if ( !( dlightBits & ( 1 << i ) ) ) {
+		if ( !( dlightBits & ( 1u << i ) ) ) {
 			continue;
 		}
 		dl = &tr.refdef.dlights[i];
 		d = DotProduct( dl->origin, face->plane.normal ) - face->plane.dist;
 		if ( d < -dl->radius || d > dl->radius ) {
 			// dlight doesn't reach the plane
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 		}
 	}
 
@@ -265,7 +265,7 @@ static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 	dlight_t	*dl;
 
 	for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
-		if ( ! ( dlightBits & ( 1 << i ) ) ) {
+		if ( ! ( dlightBits & ( 1u << i ) ) ) {
 			continue;
 		}
 		dl = &tr.refdef.dlights[i];
@@ -276,7 +276,7 @@ static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 			|| dl->origin[2] - dl->radius > grid->bounds[1][2]
 			|| dl->origin[2] + dl->radius < grid->bounds[0][2] ) {
 			// dlight doesn't reach the bounds
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 		}
 	}
 
@@ -312,7 +312,7 @@ static int R_DlightTrisurf( srfTriangles_t *srf, int dlightBits )
 
 	for ( i = 0; i < tr.refdef.num_dlights; i++ )
 	{
-		if ( !( dlightBits & ( 1 << i ) ) ) {
+		if ( !( dlightBits & ( 1u << i ) ) ) {
 			continue;
 		}
 
@@ -321,7 +321,7 @@ static int R_DlightTrisurf( srfTriangles_t *srf, int dlightBits )
 		VectorSubtract( dl->origin, srf->origin, delta );
 		dist2 = DotProduct( delta, delta ) - ( dl->radius * dl->radius );
 		if ( dist2 > radius2 ) {
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 		}
 	}
 
@@ -402,13 +402,13 @@ static int R_DlightSurface( msurface_t *surface, int dlightBits ) {
 	// try to cull out dlights
 	for ( i = 0; i < tr.refdef.num_dlights; i++ )
 	{
-		if ( !( dlightBits & ( 1 << i ) ) ) {
+		if ( !( dlightBits & ( 1u << i ) ) ) {
 			continue;
 		}
 
 		// junior dlights don't affect world surfaces
 		if ( tr.refdef.dlights[ i ].flags & REF_JUNIOR_DLIGHT ) {
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 			continue;
 		}
 
@@ -427,7 +427,7 @@ static int R_DlightSurface( msurface_t *surface, int dlightBits ) {
 			 ( gen->origin[ 1 ] - gen->radius ) > ( origin[ 1 ] + radius ) ||
 			 ( gen->origin[ 2 ] + gen->radius ) < ( origin[ 2 ] - radius ) ||
 			 ( gen->origin[ 2 ] - gen->radius ) > ( origin[ 2 ] + radius ) ) {
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 		}
 	}
 
@@ -481,7 +481,7 @@ static void R_AddWorldSurface( msurface_t *surf, shader_t *shader, int dlightMap
 		// ydnar: project any decals
 		for ( i = 0; i < tr.refdef.numDecalProjectors; i++ )
 		{
-			if ( decalBits & ( 1 << i ) ) {
+			if ( decalBits & ( 1u << i ) ) {
 				R_ProjectDecalOntoSurface( &tr.refdef.decalProjectors[ i ], surf, tr.currentBModel );
 			}
 		}
@@ -815,7 +815,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits, 
 		if ( dlightBits ) {  //%	&& node->contents != -1 )
 			for ( i = 0; i < tr.refdef.num_dlights; i++ )
 			{
-				if ( dlightBits & ( 1 << i ) ) {
+				if ( dlightBits & ( 1u << i ) ) {
 					// directional dlights don't get culled
 					if ( tr.refdef.dlights[ i ].flags & REF_DIRECTED_DLIGHT ) {
 						continue;
@@ -826,7 +826,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits, 
 					if ( node->surfMins[ 0 ] >= ( dl->origin[ 0 ] + dl->radius ) || node->surfMaxs[ 0 ] <= ( dl->origin[ 0 ] - dl->radius ) ||
 						 node->surfMins[ 1 ] >= ( dl->origin[ 1 ] + dl->radius ) || node->surfMaxs[ 1 ] <= ( dl->origin[ 1 ] - dl->radius ) ||
 						 node->surfMins[ 2 ] >= ( dl->origin[ 2 ] + dl->radius ) || node->surfMaxs[ 2 ] <= ( dl->origin[ 2 ] - dl->radius ) ) {
-						dlightBits &= ~( 1 << i );
+						dlightBits &= ~( 1u << i );
 					}
 				}
 			}
@@ -836,11 +836,11 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits, 
 		if ( decalBits ) {
 			for ( i = 0; i < tr.refdef.numDecalProjectors; i++ )
 			{
-				if ( decalBits & ( 1 << i ) ) {
+				if ( decalBits & ( 1u << i ) ) {
 					// test decal bounds against node surface bounds
 					if ( tr.refdef.decalProjectors[ i ].shader == NULL ||
 						 !R_TestDecalBoundingBox( &tr.refdef.decalProjectors[ i ], node->surfMins, node->surfMaxs ) ) {
-						decalBits &= ~( 1 << i );
+						decalBits &= ~( 1u << i );
 					}
 				}
 			}

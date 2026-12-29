@@ -537,7 +537,7 @@ static void DynamicLightSinglePass( void ) {
 	for ( l = 0; l < backEnd.refdef.num_dlights; l++ )
 	{
 		// early out
-		if ( !( tess.dlightBits & ( 1 << l ) ) ) {
+		if ( !( tess.dlightBits & ( 1u << l ) ) ) {
 			continue;
 		}
 
@@ -674,7 +674,7 @@ static void DynamicLightPass( void ) {
 	for ( l = 0; l < backEnd.refdef.num_dlights; l++ )
 	{
 		// early out
-		if ( !( tess.dlightBits & ( 1 << l ) ) ) {
+		if ( !( tess.dlightBits & ( 1u << l ) ) ) {
 			continue;
 		}
 

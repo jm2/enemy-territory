@@ -938,7 +938,7 @@ void R_CullDecalProjectors( void ) {
 		} else
 		{
 			numDecalProjectors = i + 1;
-			decalBits |= ( 1 << i );
+			decalBits |= ( 1u << i );
 		}
 	}
 

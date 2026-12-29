@@ -276,6 +276,11 @@ out = [fn('src/renderer/tr_decals.c', 'qboolean R_TestDecalBoundingBox( decalPro
        fn('src/renderer/tr_marks.c', 'void R_BoxSurfaces_r( mnode_t *node, vec3_t mins, vec3_t maxs, surfaceType_t **list, int listsize, int *listlength, vec3_t dir ) {')]
 open(sys.argv[1], 'w', encoding='latin-1').write(''.join(out))
 X
+# the light and decal bits run to bit 31: every one of their shifts is unsigned (Q3A 4027640f)
+if grep -n '[^0-9u]1 << [il] )\|mask |= 1 << i' src/renderer/tr_world.c src/renderer/tr_light.c src/renderer/tr_shade.c src/renderer/tr_decals.c; then
+    echo "a light or decal bit shift is signed" >&2
+    exit 1
+fi
 "$CC" $FLAGS -DWALK_STACKS -pthread "-DWALK_INC=\"$OUT/walk.inc\"" tests/security/test_bsp_walk_tr.c src/renderer/tr_curve.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/bsp_walk_tr"
 "$OUT/bsp_walk_cm"
 "$OUT/bsp_walk_tr"

@@ -494,6 +494,39 @@ static int NoArea( void ) {
 	return 0;
 }
 
+/* ---- all 32 lights and decals ---- */
+
+/* The 32nd light's and decal's bit is bit 31, and 1 << 31 overflowed int (UBSan).
+ * Every one reaches the surfaces, so every bit must come through the walk. */
+static int AllBits( void ) {
+	static dlight_t lights[MAX_DLIGHTS];
+	static decalProjector_t decals[MAX_DECAL_PROJECTORS];
+	static const vec3_t origin = { -32, 0, 0 }, angles = { 0, 0, 0 };
+	int n;
+
+	Chain( 1 );
+	Check( LoaderTry( "maps/allbits.bsp" ), "the one-node world loads" );
+	for ( n = 0; n < MAX_DLIGHTS; n++ ) {
+		lights[n].radius = 8;
+	}
+	for ( n = 0; n < MAX_DECAL_PROJECTORS; n++ ) {
+		decals[n].shader = &knownShader;
+		decals[n].radius = 4;
+	}
+	tr.refdef.dlights = lights;
+	tr.refdef.num_dlights = MAX_DLIGHTS;
+	tr.refdef.decalProjectors = decals;
+	tr.refdef.numDecalProjectors = MAX_DECAL_PROJECTORS;
+	novisCvar.integer = 1;
+	View( origin, angles, 90, 4096 );
+	Walk( -1, -1 );
+	novisCvar.integer = 0;
+	Check( numRuns >= 1 && runs[0].leaf == 1 && runs[0].dlightBits == -1 && runs[0].decalBits == -1, "all 32 bits reach the surfaces" );
+	tr.refdef.num_dlights = tr.refdef.numDecalProjectors = 0;
+	printf( "ok   all 32 lights and decals walk the world, bit 31 with no signed overflow\n" );
+	return 0;
+}
+
 int main( int argc, char **argv ) {
 	const char *s = getenv( "BSP_WALK_SAMPLES" );
 	int i, failed = 0;
@@ -524,6 +557,7 @@ int main( int argc, char **argv ) {
 		return failed ? 1 : 0;
 	}
 	failed += NoArea();
+	failed += AllBits();
 	failed += Deep( "R_RecursiveWorldNode", WalkThread );
 	failed += Deep( "R_BoxSurfaces_r", BoxThread );
 	return failed ? 1 : 0;
