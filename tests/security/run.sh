@@ -232,7 +232,15 @@ L
 "$OUT/bsp_stitch"
 # the world tree walks down a 65,536-node chain in a 256 KB thread stack: the
 # collision ones with the real cm_*.c, the renderer ones extracted from their files
-"$CC" $FLAGS -DWALK_STACKS -pthread tests/security/test_bsp_walk_cm.c src/qcommon/cm_load.c src/qcommon/cm_patch.c src/qcommon/cm_test.c src/qcommon/cm_trace.c src/qcommon/cm_polylib.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/bsp_walk_cm"
+# SV_inPVS and SV_inPVSIgnorePortals alone: their file needs the whole server
+python3 - "$OUT/pvs.inc" <<'V'
+import sys
+s=open('src/server/sv_game.c',encoding='latin-1').read()
+def fn(sig):
+    a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(fn('qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 ) {')+fn('qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 ) {'))
+V
+"$CC" $FLAGS -DWALK_STACKS -pthread "-DPVS_INC=\"$OUT/pvs.inc\"" tests/security/test_bsp_walk_cm.c src/qcommon/cm_load.c src/qcommon/cm_patch.c src/qcommon/cm_test.c src/qcommon/cm_trace.c src/qcommon/cm_polylib.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/bsp_walk_cm"
 python3 - "$OUT/walk.inc" <<'X'
 import sys
 def fn(path, sig):
@@ -245,6 +253,7 @@ out = [fn('src/renderer/tr_decals.c', 'qboolean R_TestDecalBoundingBox( decalPro
        fn('src/renderer/tr_world.c', 'static mnode_t *R_PointInLeaf( const vec3_t p ) {'),
        fn('src/renderer/tr_world.c', 'static const byte *R_ClusterPVS( int cluster ) {'),
        fn('src/renderer/tr_world.c', 'static void R_MarkLeaves( void ) {'),
+       fn('src/renderer/tr_world.c', 'qboolean R_inPVS( const vec3_t p1, const vec3_t p2 ) {'),
        fn('src/renderer/tr_marks.c', 'void R_BoxSurfaces_r( mnode_t *node, vec3_t mins, vec3_t maxs, surfaceType_t **list, int listsize, int *listlength, vec3_t dir ) {')]
 open(sys.argv[1], 'w', encoding='latin-1').write(''.join(out))
 X

@@ -370,6 +370,25 @@ static int RealMap( const char *path, int samples ) {
 	return 0;
 }
 
+#ifdef PVS_INC
+#include PVS_INC
+
+/* A point in an opaque leaf has no cluster (-1): SV_inPVS and SV_inPVSIgnorePortals
+ * read the byte before the vis data, a hunk block of its exact size here. */
+static int NoCluster( void ) {
+	static const vec3_t inside = { 0, 0, 0 }, opaque = { 2, 0, 0 };
+	BuildMap();
+	Check( LoaderTry( "maps/pvs.bsp" ), "the map loads" );
+	Check( CM_LeafCluster( CM_PointLeafnum( inside ) ) == 0 && CM_LeafCluster( CM_PointLeafnum( opaque ) ) == -1, "one point in a cluster, one in none" );
+	Check( SV_inPVS( inside, inside ) && SV_inPVSIgnorePortals( inside, inside ), "a point sees its own cluster" );
+	Check( !SV_inPVS( inside, opaque ) && !SV_inPVSIgnorePortals( inside, opaque ), "a point in an opaque leaf is in no PVS" );
+	// from an opaque leaf, the first cluster's row, as retail; its area (-1) connects to none
+	Check( SV_inPVSIgnorePortals( opaque, inside ) && !SV_inPVS( opaque, inside ), "from an opaque leaf, as retail" );
+	printf( "ok   SV_inPVS: a point with no cluster is in no PVS, with no read before the vis data\n" );
+	return 0;
+}
+#endif
+
 int main( int argc, char **argv ) {
 	const char *s = getenv( "BSP_WALK_SAMPLES" );
 	int i, failed = 0;
@@ -380,6 +399,9 @@ int main( int argc, char **argv ) {
 		}
 		return failed ? 1 : 0;
 	}
+#ifdef PVS_INC
+	failed += NoCluster();
+#endif
 	failed += DeepChain( "CM_BoxLeafnums_r: 512 leaf and brush box queries", 1, 0 );
 	failed += DeepChain( "CM_TraceThroughTree: 2048 traces and position tests", 0, 1 );
 	return failed ? 1 : 0;

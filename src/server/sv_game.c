@@ -175,6 +175,11 @@ qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 ) {
 	leafnum = CM_PointLeafnum( p2 );
 	cluster = CM_LeafCluster( leafnum );
 	area2 = CM_LeafArea( leafnum );
+	// a point in an opaque leaf has no cluster (-1), and no bit in a row: it read the
+	// byte before the vis data. It is in no PVS, as Quake3e has it
+	if ( cluster < 0 ) {
+		return qfalse;
+	}
 	if ( mask && ( !( mask[cluster >> 3] & ( 1 << ( cluster & 7 ) ) ) ) ) {
 		return qfalse;
 	}
@@ -207,6 +212,10 @@ qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 ) {
 	cluster = CM_LeafCluster( leafnum );
 	area2 = CM_LeafArea( leafnum );
 
+	// no cluster, no bit: as SV_inPVS
+	if ( cluster < 0 ) {
+		return qfalse;
+	}
 	if ( mask && ( !( mask[cluster >> 3] & ( 1 << ( cluster & 7 ) ) ) ) ) {
 		return qfalse;
 	}

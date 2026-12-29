@@ -935,7 +935,9 @@ qboolean R_inPVS( const vec3_t p1, const vec3_t p2 ) {
 	vis = CM_ClusterPVS( leaf->cluster );
 	leaf = R_PointInLeaf( p2 );
 
-	if ( !( vis[leaf->cluster >> 3] & ( 1 << ( leaf->cluster & 7 ) ) ) ) {
+	// a point in an opaque leaf has no cluster (-1), and no bit in a row: it read the
+	// byte before the vis data. It is in no PVS, as R_MarkLeaves and Quake3e have it
+	if ( leaf->cluster < 0 || !( vis[leaf->cluster >> 3] & ( 1 << ( leaf->cluster & 7 ) ) ) ) {
 		return qfalse;
 	}
 	return qtrue;
@@ -1007,8 +1009,9 @@ static void R_MarkLeaves( void ) {
 			continue;
 		}
 
-		// check for door connection
-		if ( ( tr.refdef.areamask[leaf->area >> 3] & ( 1 << ( leaf->area & 7 ) ) ) ) {
+		// check for door connection; a leaf of no area (-1), which the map's checks
+		// allow, has no door to close and no bit in the mask
+		if ( leaf->area >= 0 && ( tr.refdef.areamask[leaf->area >> 3] & ( 1 << ( leaf->area & 7 ) ) ) ) {
 			continue;       // not visible
 		}
 
