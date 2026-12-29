@@ -802,6 +802,36 @@ static int R_ModelShort( const byte *data ) {
 
 #define R_MODEL_FIELD( data, type, field ) R_ModelWord( (const byte *)( data ) + offsetof( type, field ) )
 
+/*
+Count file floats, all finite: tested on their bits, so no finite-math flag can drop
+the test (Q3A ec97f8bc, cc7b48e5). Checked are the floats that place or cull a model:
+frame bounds, origins and radii, tags, skeletal weights, bone info and LOD scales.
+A NaN there reached the game through R_LerpTag and the culling and LOD code;
+texture coordinates and normals only reach drawing.
+*/
+static qboolean R_ModelFloats( const byte *data, unsigned int count ) {
+	unsigned int i;
+
+	for ( i = 0; i < count; i++ ) {
+		if ( ( R_ModelWord( data + i * 4 ) & 0x7f800000u ) == 0x7f800000u ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+// frames, count of them, size apart, each starting with floats floats
+static qboolean R_ModelFrameFloats( const byte *data, unsigned int count, unsigned int size, unsigned int floats ) {
+	unsigned int i;
+
+	for ( i = 0; i < count; i++ ) {
+		if ( !R_ModelFloats( data + i * size, floats ) ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
 // a complete array inside [0, limit), past the enclosing header and aligned for native access
 static qboolean R_ModelRange( unsigned int limit, unsigned int headerSize, unsigned int offset,
 							  unsigned int count, unsigned int stride, unsigned int alignment, modelRange_t *range ) {
@@ -896,6 +926,10 @@ static const char *R_ValidateSkeletalSurface( const byte *surface, unsigned int 
 			if ( R_ModelWord( surface + vertexOffset + j * weightSize ) >= numBones ) {
 				return "vertex weight bone out of range";
 			}
+			// boneWeight and offset, the same in an mdsWeight_t and an mdmWeight_t
+			if ( !R_ModelFloats( surface + vertexOffset + j * weightSize + offsetof( mdsWeight_t, boneWeight ), 4 ) ) {
+				return "vertex weight not finite";
+			}
 		}
 		vertexOffset += weights * weightSize;
 	}
@@ -934,6 +968,9 @@ static const char *R_ValidateBoneInfo( const byte *data, unsigned int offset, un
 		if ( parent >= (int)i ) {
 			return "bone parent out of order";
 		}
+		if ( !R_ModelFloats( data + offset + i * sizeof( mdsBoneInfo_t ) + offsetof( mdsBoneInfo_t, torsoWeight ), 2 ) ) {
+			return "bone weight or length not finite";
+		}
 	}
 	return NULL;
 }
@@ -970,6 +1007,13 @@ static const char *R_ValidateMD3( const byte *data, int length, int *validatedSi
 		if ( !R_ModelName( data + fileRanges[1].offset + i * sizeof( md3Tag_t ), MAX_QPATH ) ) {
 			return "unterminated tag name";
 		}
+		if ( !R_ModelFloats( data + fileRanges[1].offset + i * sizeof( md3Tag_t ) + offsetof( md3Tag_t, origin ), 12 ) ) {
+			return "tag not finite";
+		}
+	}
+	// bounds, localOrigin and radius
+	if ( !R_ModelFrameFloats( data + fileRanges[0].offset, frames, sizeof( md3Frame_t ), 10 ) ) {
+		return "frame not finite";
 	}
 
 	surfaceOffset = R_MODEL_FIELD( data, md3Header_t, ofsSurfaces );
@@ -1063,6 +1107,10 @@ static const char *R_ValidateMDC( const byte *data, int length, int *validatedSi
 		if ( !R_ModelName( data + fileRanges[1].offset + i * sizeof( mdcTagName_t ), sizeof( mdcTagName_t ) ) ) {
 			return "unterminated tag name";
 		}
+	}
+	// MDC tags are shorts; its frames are MD3's
+	if ( !R_ModelFrameFloats( data + fileRanges[0].offset, frames, sizeof( md3Frame_t ), 10 ) ) {
+		return "frame not finite";
 	}
 
 	surfaceOffset = R_MODEL_FIELD( data, mdcHeader_t, ofsSurfaces );
@@ -1172,6 +1220,16 @@ static const char *R_ValidateMDS( const byte *data, int length, int *validatedSi
 		if ( R_MODEL_FIELD( tag, mdsTag_t, boneIndex ) >= bones ) {
 			return "tag bone out of range";
 		}
+		if ( !R_ModelFloats( tag + offsetof( mdsTag_t, torsoWeight ), 1 ) ) {
+			return "tag not finite";
+		}
+	}
+	if ( !R_ModelFloats( data + offsetof( mdsHeader_t, lodScale ), 2 ) ) {
+		return "LOD scale not finite";
+	}
+	// bounds, localOrigin, radius and parentOffset
+	if ( !R_ModelFrameFloats( data + fileRanges[0].offset, frames, frameSize, 13 ) ) {
+		return "frame not finite";
 	}
 
 	surfaceOffset = R_MODEL_FIELD( data, mdsHeader_t, ofsSurfaces );
@@ -1224,6 +1282,9 @@ static const char *R_ValidateMDM( const byte *data, int length, int *validatedSi
 	if ( tags > MDM_MAX_TAGS || surfaces > MDM_MAX_SURFACES ) {
 		return "bad tag or surface count";
 	}
+	if ( !R_ModelFloats( data + offsetof( mdmHeader_t, lodScale ), 2 ) ) {
+		return "LOD scale not finite";
+	}
 
 	surfaceOffset = R_MODEL_FIELD( data, mdmHeader_t, ofsSurfaces );
 	if ( !R_ModelRange( size, sizeof( mdmHeader_t ), surfaceOffset, surfaces, sizeof( mdmSurface_t ), 4, &fileRanges[0] ) ) {
@@ -1258,6 +1319,9 @@ static const char *R_ValidateMDM( const byte *data, int length, int *validatedSi
 		}
 		if ( R_MODEL_FIELD( tag, mdmTag_t, boneIndex ) >= MDX_MAX_BONES ) {
 			return "tag bone out of range";
+		}
+		if ( !R_ModelFloats( tag + offsetof( mdmTag_t, axis ), 9 ) || !R_ModelFloats( tag + offsetof( mdmTag_t, offset ), 3 ) ) {
+			return "tag not finite";
 		}
 		if ( !R_ModelRange( tagSize, sizeof( mdmTag_t ), R_MODEL_FIELD( tag, mdmTag_t, ofsBoneReferences ),
 							R_MODEL_FIELD( tag, mdmTag_t, numBoneReferences ), sizeof( int ), 4, &references ) ) {
@@ -1305,6 +1369,10 @@ static const char *R_ValidateMDX( const byte *data, int length, int *validatedSi
 	}
 	if ( ( error = R_ValidateBoneInfo( data, fileRanges[1].offset, bones ) ) != NULL ) {
 		return error;
+	}
+	// bounds, localOrigin, radius and parentOffset
+	if ( !R_ModelFrameFloats( data + fileRanges[0].offset, frames, frameSize, 13 ) ) {
+		return "frame not finite";
 	}
 	if ( !R_ModelDisjoint( fileRanges, 2 ) ) {
 		return "overlapping frames and bones";

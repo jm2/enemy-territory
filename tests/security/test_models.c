@@ -954,6 +954,10 @@ static void CaseMD3( void ) {
 	MUTATE( K_MD3, "unterminated shader name", memset( m.data + m.shader, 'a', MAX_QPATH ) );
 	MUTATE( K_MD3, "unterminated tag name", memset( m.data + m.tags, 'a', MAX_QPATH ) );
 	MUTATE( K_MD3, "wrong version", Set32( &m, offsetof( md3Header_t, version ), 14 ) );
+	MUTATE( K_MD3, "frame radius NaN", Set32( &m, m.frames + offsetof( md3Frame_t, radius ), 0x7fc00000 ) );
+	MUTATE( K_MD3, "frame bound infinite", Set32( &m, m.frames + offsetof( md3Frame_t, bounds ) + 16, 0x7f800000 ) );
+	MUTATE( K_MD3, "tag origin infinite", Set32( &m, m.tags + offsetof( md3Tag_t, origin ) + 4, 0xff800000u ) );
+	MUTATE( K_MD3, "tag axis NaN", Set32( &m, m.tags + offsetof( md3Tag_t, axis ) + 32, 0x7fc00000 ) );
 }
 
 static void CaseMDC( void ) {
@@ -971,6 +975,7 @@ static void CaseMDC( void ) {
 	MUTATE( K_MDC, "triangle count overflowing *3", Set32( &m, m.surf[1] + offsetof( mdcSurface_t, numTriangles ), 0x55555556 ) );
 	MUTATE( K_MDC, "triangle vertex out of range", Set32( &m, m.tris + 4, 9 ) );
 	MUTATE( K_MDC, "unterminated tag name", memset( m.data + m.tagNames, 'a', sizeof( mdcTagName_t ) ) );
+	MUTATE( K_MDC, "frame origin NaN", Set32( &m, R32( m.data + offsetof( mdcHeader_t, ofsFrames ) ) + offsetof( md3Frame_t, localOrigin ), 0x7fc00000 ) );
 }
 
 static void CaseMDS( void ) {
@@ -996,6 +1001,14 @@ static void CaseMDS( void ) {
 	MUTATE( K_MDS, "verts over triangles", Set32( &m, m.surf[0] + offsetof( mdsSurface_t, ofsTriangles ), R32( m.data + m.surf[0] + offsetof( mdsSurface_t, ofsVerts ) ) ) );
 	MUTATE( K_MDS, "unterminated shader name", memset( m.data + m.surf[0] + offsetof( mdsSurface_t, shader ), 'a', MAX_QPATH ) );
 	MUTATE( K_MDS, "unterminated tag name", memset( m.data + m.tags, 'a', MAX_QPATH ) );
+	MUTATE( K_MDS, "LOD scale infinite", Set32( &m, offsetof( mdsHeader_t, lodScale ), 0x7f800000 ) );
+	MUTATE( K_MDS, "LOD bias NaN", Set32( &m, offsetof( mdsHeader_t, lodBias ), 0x7fc00000 ) );
+	MUTATE( K_MDS, "frame parent offset NaN", Set32( &m, m.frames + offsetof( mdsFrame_t, parentOffset ) + 8, 0x7fc00000 ) );
+	MUTATE( K_MDS, "bone torso weight NaN", Set32( &m, m.bones + sizeof( mdsBoneInfo_t ) + offsetof( mdsBoneInfo_t, torsoWeight ), 0x7fc00000 ) );
+	MUTATE( K_MDS, "bone length infinite", Set32( &m, m.bones + offsetof( mdsBoneInfo_t, parentDist ), 0x7f800000 ) );
+	MUTATE( K_MDS, "tag torso weight NaN", Set32( &m, m.tags + offsetof( mdsTag_t, torsoWeight ), 0x7fc00000 ) );
+	MUTATE( K_MDS, "vertex weight NaN", Set32( &m, m.verts + offsetof( mdsVertex_t, weights ) + offsetof( mdsWeight_t, boneWeight ), 0x7fc00000 ) );
+	MUTATE( K_MDS, "vertex weight offset infinite", Set32( &m, m.verts + offsetof( mdsVertex_t, weights ) + offsetof( mdsWeight_t, offset ) + 8, 0xff800000u ) );
 }
 
 static void CaseMDM( void ) {
@@ -1014,6 +1027,10 @@ static void CaseMDM( void ) {
 	MUTATE( K_MDM, "header back reference wrong", Set32( &m, m.surf[0] + offsetof( mdmSurface_t, ofsHeader ), 4 ) );
 	MUTATE( K_MDM, "surface end does not advance", Set32( &m, m.surf[0] + offsetof( mdmSurface_t, ofsEnd ), 0 ) );
 	MUTATE( K_MDM, "unterminated tag name", memset( m.data + m.tag[0], 'a', MAX_QPATH ) );
+	MUTATE( K_MDM, "LOD bias infinite", Set32( &m, offsetof( mdmHeader_t, lodBias ), 0x7f800000 ) );
+	MUTATE( K_MDM, "tag axis NaN", Set32( &m, m.tag[1] + offsetof( mdmTag_t, axis ) + 20, 0x7fc00000 ) );
+	MUTATE( K_MDM, "tag offset infinite", Set32( &m, m.tag[0] + offsetof( mdmTag_t, offset ), 0xff800000u ) );
+	MUTATE( K_MDM, "vertex weight offset NaN", Set32( &m, m.verts + offsetof( mdmVertex_t, weights ) + offsetof( mdmWeight_t, offset ), 0x7fc00000 ) );
 }
 
 static void CaseMDX( void ) {
@@ -1025,6 +1042,9 @@ static void CaseMDX( void ) {
 	MUTATE( K_MDX, "bones outside file", Set32( &m, offsetof( mdxHeader_t, ofsBones ), m.length - 8 ) );
 	MUTATE( K_MDX, "frames over bones", Set32( &m, offsetof( mdxHeader_t, ofsFrames ), m.bones ) );
 	MUTATE( K_MDX, "end past file", Set32( &m, offsetof( mdxHeader_t, ofsEnd ), 0x7fffffff ) );
+	MUTATE( K_MDX, "frame radius infinite", Set32( &m, m.frames + offsetof( mdxFrame_t, radius ), 0x7f800000 ) );
+	MUTATE( K_MDX, "frame parent offset NaN", Set32( &m, m.frames + offsetof( mdxFrame_t, parentOffset ), 0x7fc00000 ) );
+	MUTATE( K_MDX, "bone length NaN", Set32( &m, m.bones + sizeof( mdxBoneInfo_t ) + offsetof( mdxBoneInfo_t, parentDist ), 0x7fc00000 ) );
 }
 
 /* an MDM rendered with a skeleton that lacks its bones, or that is not an MDX */
