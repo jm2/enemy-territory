@@ -118,6 +118,25 @@ K
 "$CC" $FLAGS "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_TEXT_INC=\"$OUT/fs_text.inc\"" tests/security/test_fs_text.c src/qcommon/fs_path.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_text"
 mkdir "$OUT/fs_home"
 "$OUT/fs_text" all "$OUT/fs_home"
+# FS_ReadFile and its neighbours over the real temp hunk: their files need the whole engine
+python3 - "$OUT/hunk.inc" "$OUT/fs_read.inc" <<'R'
+import sys
+def fn(s, sig, optional=False):
+    if optional and sig not in s:
+        return ''
+    a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+s=open('src/qcommon/common.c',encoding='latin-1').read()
+a=s.index('#define HUNK_MAGIC'); b=s.index('static int s_hunkTotal;\n')+len('static int s_hunkTotal;\n')
+open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+''.join(fn(s,g,o) for g,o in (
+    ('static void Hunk_SwapBanks( void ) {',0),('void *Hunk_TryAllocateTempMemory( int size ) {',1),('void *Hunk_AllocateTempMemory( int size ) {',0),
+    ('void Hunk_FreeTempMemory( void *buf ) {',0),('void Hunk_ClearTempMemory( void ) {',0))))
+s=open('src/qcommon/files.c',encoding='latin-1').read()
+open(sys.argv[2],'w',encoding='latin-1').write(''.join(fn(s,g) for g in (
+    'int FS_LoadStack() {','static fileHandle_t FS_HandleForFile( void ) {','void FS_FCloseFile( fileHandle_t f ) {',
+    'int FS_ReadFile( const char *qpath, void **buffer ) {','void FS_FreeFile( void *buffer ) {','void FS_Shutdown( qboolean closemfp ) {')))
+R
+"$CC" $FLAGS "-DHUNK_INC=\"$OUT/hunk.inc\"" "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_READ_INC=\"$OUT/fs_read.inc\"" tests/security/test_fs_read.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_read"
+"$OUT/fs_read"
 JPEG=$(for f in jdapimin jdapistd jdatasrc jdcoefct jdcolor jddctmgr jdhuff jdinput jdmainct jdmarker jdmaster jdpostct jdsample jerror jmemmgr jmemnobs jutils jcomapi jidctflt; do echo src/jpeg-6/$f.c; done)
 # libjpeg's Huffman reader shifts its bit buffer through the sign bit by design. Harmless: its
 # memory errors are what matter, so only that check is off for it.

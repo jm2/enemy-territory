@@ -1991,14 +1991,17 @@ void *Hunk_Alloc( int size, ha_pref preference ) {
 
 /*
 =================
-Hunk_AllocateTempMemory
+Hunk_TryAllocateTempMemory
 
 This is used by the file loading system.
 Multiple files can be loaded in temporary memory.
 When the files-in-use count reaches zero, all temp memory will be deleted
+
+NULL where Hunk_AllocateTempMemory drops the game, for a caller that must
+let go of something first: FS_ReadFile closes the file it holds open.
 =================
 */
-void *Hunk_AllocateTempMemory( int size ) {
+void *Hunk_TryAllocateTempMemory( int size ) {
 	void        *buf;
 	hunkHeader_t    *hdr;
 
@@ -2014,7 +2017,7 @@ void *Hunk_AllocateTempMemory( int size ) {
 
 	// checked before the arithmetic: a size near 2 GB wrapped this past the test below
 	if ( size < 0 || size > s_hunkTotal - hunk_temp->temp - hunk_permanent->permanent - (int)sizeof( hunkHeader_t ) - 3 ) {
-		Com_Error( ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size );
+		return NULL;
 	}
 
 	size = ( ( size + 3 ) & ~3 ) + sizeof( hunkHeader_t );
@@ -2024,7 +2027,7 @@ void *Hunk_AllocateTempMemory( int size ) {
 		Hunk_Log();
 		Hunk_SmallLog();
 #endif
-		Com_Error( ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size );
+		return NULL;
 	}
 
 	if ( hunk_temp == &hunk_low ) {
@@ -2046,6 +2049,20 @@ void *Hunk_AllocateTempMemory( int size ) {
 	hdr->size = size;
 
 	// don't bother clearing, because we are going to load a file over it
+	return buf;
+}
+
+/*
+=================
+Hunk_AllocateTempMemory
+=================
+*/
+void *Hunk_AllocateTempMemory( int size ) {
+	void *buf = Hunk_TryAllocateTempMemory( size );
+
+	if ( !buf ) {
+		Com_Error( ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size );
+	}
 	return buf;
 }
 

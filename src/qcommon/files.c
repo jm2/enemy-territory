@@ -2167,10 +2167,17 @@ int FS_ReadFile( const char *qpath, void **buffer ) {
 		return len;
 	}
 
+	// a file too big for the temp hunk still drops, now with the file closed first:
+	// the drop left it open, one of the MAX_FILE_HANDLES slots lost each time, and
+	// the load count never back to 0
+	buf = len >= 0 && len < INT_MAX ? Hunk_TryAllocateTempMemory( len + 1 ) : NULL;
+	if ( !buf ) {
+		FS_FCloseFile( h );
+		*buffer = NULL;
+		Com_Error( ERR_DROP, "FS_ReadFile: no temp memory for %s, %i bytes", qpath, len );
+	}
 	fs_loadCount++;
 	fs_loadStack++;
-
-	buf = Hunk_AllocateTempMemory( len + 1 );
 	*buffer = buf;
 
 	// a short read leaves the rest of this buffer as whatever the hunk held
@@ -3455,8 +3462,10 @@ void FS_Shutdown( qboolean closemfp ) {
 	searchpath_t    *p, *next;
 	int i;
 
+	// the game modules' handles, as retail, and any handle that reads through a
+	// pack freed below, which was left pointing at it (Quake III's port, d7c8202)
 	for ( i = 0; i < MAX_FILE_HANDLES; i++ ) {
-		if ( fsh[i].fileSize ) {
+		if ( fsh[i].fileSize || ( fsh[i].zipFile && !fsh[i].handleFiles.unique ) ) {
 			FS_FCloseFile( i );
 		}
 	}

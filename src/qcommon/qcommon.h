@@ -995,6 +995,7 @@ qboolean Hunk_CheckMark( void );
 // void *Hunk_Alloc( int size, ha_pref preference );
 void Hunk_ClearTempMemory( void );
 void *Hunk_AllocateTempMemory( int size );
+void *Hunk_TryAllocateTempMemory( int size );       // NULL where that drops
 void Hunk_FreeTempMemory( void *buf );
 int Hunk_MemoryRemaining( void );
 // what Hunk_Alloc( size ) takes from Hunk_MemoryRemaining, or -1 if it would refuse the size
