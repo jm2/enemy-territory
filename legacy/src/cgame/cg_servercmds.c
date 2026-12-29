@@ -1197,8 +1197,7 @@ void CG_AddToTeamChat(const char *str, int clientnum) // FIXME: add disguise?
 		chatWidth = (CG_GetActiveHUD()->chat.location.w - (!CG_GetActiveHUD()->chat.style ? (16.f * scale * 5.f) : 0))
 		            / ((float)Q_UTF8_GetGlyph(font, "A")->xSkip * scale * Q_UTF8_GlyphScale(font));
 
-		chatHeight = MIN(CG_GetActiveHUD()->chat.location.h / (CG_Text_Height_Ext("A", scale, 0, font) * 1.75f),
-		                 TEAMCHAT_MSG_MAX);
+		chatHeight = CG_ChatLines(CG_GetActiveHUD()->chat.location.h / (CG_Text_Height_Ext("A", scale, 0, font) * 1.75f));
 	}
 
 	cgs.teamChatStartLine[cgs.teamChatPos % chatHeight] = qtrue;

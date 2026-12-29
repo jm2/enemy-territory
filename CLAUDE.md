@@ -38,7 +38,10 @@ Facts that decide many of these:
   (`src/qcommon/sys_static_modules.c`) and created with `VMI_NATIVE`.
 - `legacy` never starts botlib (its `BOTLIB_SETUP` trap is a dummy), so no AAS, chat or weight
   file is read. Only botlib's script preprocessor runs, for the menus.
-- `legacy` is kept as released and builds with `-w`. Engine and Mac code build with no warnings.
+- `legacy` is kept as released, apart from `MAX_ANIMSCRIPT_MODELS` and the fixes in
+  `scripts/legacy-patches`, which `scripts/sync_legacy.sh` applies, and builds with `-w`. A change
+  to its code goes in a patch there, and `scripts/gen_static_renames.py` is re-run when it adds a
+  global. Engine and Mac code build with no warnings.
 
 ## Tests
 

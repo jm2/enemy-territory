@@ -1,0 +1,116 @@
+diff --git a/src/cgame/cg_draw.c b/src/cgame/cg_draw.c
+index c8c5b25..2909c19 100644
+--- a/src/cgame/cg_draw.c
++++ b/src/cgame/cg_draw.c
+@@ -1026,6 +1026,28 @@ void CG_DrawLine(const vec3_t start, const vec3_t end, float width, const vec4_t
+ ===========================================================================================
+ */
+ 
++/**
++ * @brief CG_ChatLines
++ * Mac OS 9 port: the team chat's line count, from a HUD's chat box over a font's line
++ * height, indexes the 128 lines of teamChatMsgs modulo itself. A font or a HUD from a
++ * pk3 could make it 0 or less (a division by zero, or an index past the lines) or more
++ * than the lines, so it is kept to 1 to TEAMCHAT_MSG_MAX.
++ * @param[in] lines
++ * @return
++ */
++int CG_ChatLines(float lines)
++{
++	if (lines >= TEAMCHAT_MSG_MAX)
++	{
++		return TEAMCHAT_MSG_MAX;
++	}
++	if (lines >= 1)
++	{
++		return (int)lines;
++	}
++	return 1;   // NaN too
++}
++
+ /**
+  * @brief CG_DrawChatLines
+  * @param[in] chatPosX
+@@ -1052,6 +1074,8 @@ void CG_DrawChatLines(float chatPosX, float chatPosY, float chatWidth, int chatH
+ 	fontHelper_t *font       = &cgs.media.limboFont2;
+ 	int          maxLineLength;
+ 
++	chatHeight = CG_ChatLines(chatHeight);
++
+ 	maxLineLength = (chatWidth - (showFlag ? (16.f * scale * 5.f) : 0)) / ((float)Q_UTF8_GetGlyph(font, "A")->xSkip * scale * Q_UTF8_GlyphScale(font));
+ 
+ 	for (i = cgs.teamChatPos - 1; i >= cgs.teamLastChatPos; --i)
+@@ -1146,7 +1170,7 @@ void CG_DrawTeamInfo(hudComponent_t *comp)
+ 	if (cgs.teamLastChatPos != cgs.teamChatPos)
+ 	{
+ 		float lineHeight = CG_Text_Height_Ext("A", CG_ComputeScale(comp), 0, &cgs.media.limboFont2) * 1.75f;
+-		int   chatHeight = comp->location.h / lineHeight;
++		int   chatHeight = CG_ChatLines(comp->location.h / lineHeight);
+ 
+ 		if (comp->showBackGround)
+ 		{
+diff --git a/src/cgame/cg_local.h b/src/cgame/cg_local.h
+index c71728b..fcb37c4 100644
+--- a/src/cgame/cg_local.h
++++ b/src/cgame/cg_local.h
+@@ -2943,6 +2943,7 @@ void CG_Letterbox(float xsize, float ysize, qboolean center);
+ 
+ void CG_DrawLine(const vec3_t start, const vec3_t end, float width, const vec4_t color, qhandle_t shader);
+ 
++int CG_ChatLines(float lines);
+ void CG_DrawChatLines(float chatPosX,
+                       float chatPosY,
+                       float chatWidth,
+diff --git a/src/cgame/cg_servercmds.c b/src/cgame/cg_servercmds.c
+index b20afe0..1f69bc0 100644
+--- a/src/cgame/cg_servercmds.c
++++ b/src/cgame/cg_servercmds.c
+@@ -1197,8 +1197,7 @@ void CG_AddToTeamChat(const char *str, int clientnum) // FIXME: add disguise?
+ 		chatWidth = (CG_GetActiveHUD()->chat.location.w - (!CG_GetActiveHUD()->chat.style ? (16.f * scale * 5.f) : 0))
+ 		            / ((float)Q_UTF8_GetGlyph(font, "A")->xSkip * scale * Q_UTF8_GlyphScale(font));
+ 
+-		chatHeight = MIN(CG_GetActiveHUD()->chat.location.h / (CG_Text_Height_Ext("A", scale, 0, font) * 1.75f),
+-		                 TEAMCHAT_MSG_MAX);
++		chatHeight = CG_ChatLines(CG_GetActiveHUD()->chat.location.h / (CG_Text_Height_Ext("A", scale, 0, font) * 1.75f));
+ 	}
+ 
+ 	cgs.teamChatStartLine[cgs.teamChatPos % chatHeight] = qtrue;
+diff --git a/src/ui/ui_shared.c b/src/ui/ui_shared.c
+index 6b4d464..a3b910c 100644
+--- a/src/ui/ui_shared.c
++++ b/src/ui/ui_shared.c
+@@ -1868,16 +1868,30 @@ void BG_PanelButtons_SetFocusButton(panel_button_t *button)
+ void BG_FitTextToWidth_Ext(char *instr, float scale, float w, size_t size, fontHelper_t *font)
+ {
+ 	char buffer[1024];
+-	char *s, *p, *c, *ls = NULL;
++	char *s, *p, *c, *ls = NULL, *end;
+ 	char lastColorCode[3] = "";
+ 
++	// Mac OS 9 port: each break adds a newline and a color code, and nothing kept the
++	// text inside size, so a map's 1,023-character briefing ran past the 1,024-byte
++	// buffers it is fitted into. A step adds at most 4 bytes, and the end 2 more, so
++	// the text is cut where the next step might not fit.
++	if (size < 8)
++	{
++		if (size)
++		{
++			*instr = '\0';
++		}
++		return;
++	}
++
+ 	Q_strncpyz(buffer, instr, 1024);
+ 	Com_Memset(instr, 0, size);
+ 
+-	c = s = instr;
+-	p = buffer;
++	c   = s = instr;
++	p   = buffer;
++	end = instr + size - 6;
+ 
+-	while (*p)
++	while (*p && c < end)
+ 	{
+ 		if (Q_IsColorString(p))
+ 		{

@@ -132,6 +132,22 @@ for t in shader skin shade font; do
     "$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=float-cast-overflow -ffunction-sections -fdata-sections tests/security/test_$t.c src/game/q_shared.c src/game/q_math.c -Wl,--gc-sections -lm -o "$OUT/$t"
     ASAN_OPTIONS=detect_leaks=0 "$OUT/$t"
 done
+# legacy's text fitting and team chat line count alone: their files need the whole mod
+python3 - "$OUT/legacy_text.inc" <<'T'
+import sys
+def fn(path, sig):
+    s=open(path,encoding='latin-1').read(); a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+color=fn('legacy/src/qcommon/q_shared.h','static ID_INLINE qboolean Q_IsColorString(const char *p)').replace('static ID_INLINE','static')
+fit=fn('legacy/src/ui/ui_shared.c','void BG_FitTextToWidth_Ext(char *instr, float scale, float w, size_t size, fontHelper_t *font)')
+lines=fn('legacy/src/cgame/cg_draw.c','int CG_ChatLines(float lines)')
+# every team chat line count goes through CG_ChatLines
+for path,sig in (('legacy/src/cgame/cg_servercmds.c','void CG_AddToTeamChat('),('legacy/src/cgame/cg_draw.c','void CG_DrawTeamInfo('),
+                 ('legacy/src/cgame/cg_draw.c','void CG_DrawChatLines(')):
+    assert 'CG_ChatLines(' in fn(path,sig), sig+' does not keep its line count in range'
+open(sys.argv[1],'w',encoding='latin-1').write(color+lines+fit)
+T
+"$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=all "-DLEGACY_TEXT_INC=\"$OUT/legacy_text.inc\"" tests/security/test_legacy_text.c -lm -o "$OUT/legacy_text"
+"$OUT/legacy_text"
 # The RoQ decoder, cl_cin.c included whole. Its motion copies move unaligned doubles
 # by design (odd-pixel vectors; fine on x86 and PPC), so only the alignment check is off.
 "$CC" $FLAGS -fno-sanitize-recover=all -fno-sanitize=alignment tests/security/test_cin.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/cin"

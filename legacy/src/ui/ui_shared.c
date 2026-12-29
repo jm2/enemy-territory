@@ -1868,16 +1868,30 @@ void BG_PanelButtons_SetFocusButton(panel_button_t *button)
 void BG_FitTextToWidth_Ext(char *instr, float scale, float w, size_t size, fontHelper_t *font)
 {
 	char buffer[1024];
-	char *s, *p, *c, *ls = NULL;
+	char *s, *p, *c, *ls = NULL, *end;
 	char lastColorCode[3] = "";
+
+	// Mac OS 9 port: each break adds a newline and a color code, and nothing kept the
+	// text inside size, so a map's 1,023-character briefing ran past the 1,024-byte
+	// buffers it is fitted into. A step adds at most 4 bytes, and the end 2 more, so
+	// the text is cut where the next step might not fit.
+	if (size < 8)
+	{
+		if (size)
+		{
+			*instr = '\0';
+		}
+		return;
+	}
 
 	Q_strncpyz(buffer, instr, 1024);
 	Com_Memset(instr, 0, size);
 
-	c = s = instr;
-	p = buffer;
+	c   = s = instr;
+	p   = buffer;
+	end = instr + size - 6;
 
-	while (*p)
+	while (*p && c < end)
 	{
 		if (Q_IsColorString(p))
 		{
