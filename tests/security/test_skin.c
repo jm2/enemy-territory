@@ -1,5 +1,6 @@
 /* The real tr_image.c skin parser against pk3 .skin files: more surfaces and md3_
- * models than the skin holds, a quoted token of MAX_TOKEN_CHARS, and the default
+ * models than the skin holds, a quoted token of MAX_TOKEN_CHARS, a file that ends
+ * inside a quote, and the default
  * skin's allocation. Run under ASan/UBSan. With file arguments it registers each
  * file as a skin and prints its counts, for comparing retail skins before and after. */
 #include "../../src/renderer/tr_image.c"
@@ -152,6 +153,20 @@ int main( int argc, char **argv ) {
 		skin = Register( "models/test/quoted.skin", text );
 		Check( skin && skin->numSurfaces == 2 && !strcmp( skin->surfaces[1]->name, "legs" ), "long quoted token bounded" );
 		printf( "skin: %d-character quoted token bounded\n", MAX_TOKEN_CHARS + 8 );
+	}
+
+	if ( Want( "unterminated" ) ) {
+		// a file that ends inside a quote: CommaParse left the cursor past the NUL, and
+		// the loop read on past the end of the file (the buffer is exactly its size)
+		static const char *ends[] = { "head,\"models/x.tga", "\"head", "h_body,x\nmd3_lower,\"models/x.md3", "\"" };
+		for ( i = 0; i < (int)( sizeof( ends ) / sizeof( ends[0] ) ); i++ ) {
+			skin = Register( va( "models/test/end%d.skin", i ), ends[i] );
+			// the last has no surface, so the default skin is used, as retail
+			Check( ( skin != NULL ) == ( i < 3 ), "a skin ending inside a quote registers what it names" );
+		}
+		skin = Register( "models/test/end_named.skin", ends[0] );
+		Check( skin && skin->numSurfaces == 1 && !strcmp( skin->surfaces[0]->name, "head" ), "the text before the end is kept, as retail" );
+		printf( "skin: a quote the file ends inside stops at its end\n" );
 	}
 
 	if ( Want( "cached" ) ) {

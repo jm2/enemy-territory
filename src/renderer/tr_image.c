@@ -1966,7 +1966,9 @@ static char *CommaParse( char **data_p ) {
 			c = *data++;
 			if ( c == '\"' || !c ) {
 				com_token[len] = 0;
-				*data_p = ( char * ) data;
+				// an unterminated quote stops at the NUL, not past it, where the
+				// skin's loop would read on past the end of the file
+				*data_p = ( char * ) ( c ? data : data - 1 );
 				return com_token;
 			}
 			if ( len < MAX_TOKEN_CHARS - 1 ) {
