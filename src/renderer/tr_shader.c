@@ -2231,6 +2231,13 @@ static void ComputeStageIteratorFunc( void ) {
 		return;
 	}
 
+	// the fast paths draw stages[0] alone. FinishShader leaves a stage with no image
+	// inactive, and GeneratePermanentShader copies none from there on, so such a first
+	// stage would be a NULL one at draw time; the generic path stops at it, as retail did
+	if ( !stages[0].active ) {
+		return;
+	}
+
 	// ydnar: stages with tcMods can't be fast-pathed
 	if ( stages[ 0 ].bundle[ 0 ].numTexMods != 0 ||
 		 stages[ 0 ].bundle[ 1 ].numTexMods != 0 ) {

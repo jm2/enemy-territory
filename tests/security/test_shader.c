@@ -1,7 +1,7 @@
 /* The real tr_shader.c against pk3 shader text: more stages than the table, a long
  * tcMod line, lightmap indexes out of range, NULL names, numbers that are not finite
- * or past their range, what a refused shader leaves behind, and the shaders after a
- * malformed one. Run under ASan/UBSan, with float-cast-overflow.
+ * or past their range, what a refused shader leaves behind, a fast path for a first
+ * stage that has no image, and the shaders after a malformed one. Run under ASan/UBSan, with float-cast-overflow.
  * With file arguments (run in a scripts/ directory, file names only) it loads them as
  * the engine does and prints every label found and every shader's parsed state, for
  * comparing retail scripts before and after a change. */
@@ -1018,6 +1018,39 @@ static int Corpus( int argc, char **argv ) {
 	return 0;
 }
 
+/* The fast paths draw stages[0] alone, and a first stage with no image is never
+ * copied: one picked for it read a NULL stage at draw time. The generic path stops
+ * at that NULL, as retail did, so such a shader draws nothing. */
+static void FastPath( void ) {
+	static const memFile_t files[] = {
+		{ "fast.shader",
+		  "fp/lit\n{\n\t{\n\t\tmap a.tga\n\t\trgbGen lightingDiffuse\n\t}\n}\n"
+		  "fp/noimage\n{\n\t{\n\t\trgbGen lightingDiffuse\n\t\ttcGen texture\n\t}\n}\n"
+		  "fp/missing\n{\n\t{\n\t\tmap missing.tga\n\t\trgbGen lightingDiffuse\n\t\ttcGen texture\n\t}\n}\n"
+		  "fp/missing_second\n{\n\t{\n\t\tmap a.tga\n\t\trgbGen lightingDiffuse\n\t}\n"
+		  "\t{\n\t\tmap missing.tga\n\t\trgbGen lightingDiffuse\n\t}\n}\n" }
+	};
+	static const char *names[] = { "fp/lit", "fp/noimage", "fp/missing", "fp/missing_second" };
+	shader_t *sh;
+	int i;
+
+	Load( files, 1, 0 );
+	r_ignoreFastPath = &zero;
+	for ( i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		sh = R_FindShader( names[i], LIGHTMAP_NONE, qtrue );
+		Check( sh->stages[0] || sh->optimalStageIteratorFunc == RB_StageIteratorGeneric, "no fast path without a first stage" );
+	}
+	sh = R_FindShader( "fp/lit", LIGHTMAP_NONE, qtrue );
+	Check( sh->stages[0] && sh->optimalStageIteratorFunc == RB_StageIteratorVertexLitTexture, "a lit stage still takes the fast path" );
+	sh = R_FindShader( "fp/missing", LIGHTMAP_NONE, qtrue );
+	Check( !sh->stages[0] && sh->numUnfoggedPasses == 1, "a missing first image still draws nothing, as retail" );
+	sh = R_FindShader( "fp/missing_second", LIGHTMAP_NONE, qtrue );
+	Check( sh->stages[0] && !sh->stages[1] && sh->optimalStageIteratorFunc == RB_StageIteratorGeneric,
+		   "a missing second image keeps the first stage on the generic path, as retail" );
+	r_ignoreFastPath = &one;
+	printf( "fast path: never chosen for a first stage that is not copied\n" );
+}
+
 int main( int argc, char **argv ) {
 	ri.Printf = Print;
 	ri.Error = Error;
@@ -1060,6 +1093,9 @@ int main( int argc, char **argv ) {
 	}
 	if ( Want( "fallback" ) ) {
 		Fallback();
+	}
+	if ( Want( "fastpath" ) ) {
+		FastPath();
 	}
 	if ( Want( "recovery" ) ) {
 		Recovery( 1 );
