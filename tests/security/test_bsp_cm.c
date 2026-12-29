@@ -334,6 +334,22 @@ static void HugePatch( void ) {
 	}
 }
 
+static void PartNaNPatch( void ) {
+	// a flat patch with points 5e19 apart: one part of each triangle's cross product
+	// overflows, so its plane is (0, 0, NaN, NaN), which the loader stored
+	unsigned int v;
+	int i, j;
+	PatchGrid( 3, 3, 0, 0 );
+	for ( j = 0; j < 3; j++ ) {
+		for ( i = 0; i < 3; i++ ) {
+			v = LumpOfs( LUMP_DRAWVERTS ) + ( 21 + j * 3 + i ) * sizeof( drawVert_t );
+			Float( v, i * 5e19f );
+			Float( v + 4, j * 5e19f );
+			Float( v + 8, 0 );
+		}
+	}
+}
+
 static void FacetsPastMax( void ) { PatchGrid( 31, 31, 2, 32 ); }
 static void PlanesPastMax( void ) { PatchGrid( 31, 31, 3, 128 ); }
 
@@ -531,6 +547,7 @@ static const budgetCase_t budgetCases[] = {
 	{ "eight 129x5 patches with a segment on a line", B_WideSquashedPatch, NULL },
 	{ "kept builds: stacked patches", B_StackedPatches, NULL },
 	{ "patch with no finite planes", HugePatch, "unresolvable collision patch plane" },
+	{ "patch with planes part NaN", PartNaNPatch, "unresolvable collision patch plane" },
 	{ "31x31 patch past MAX_FACETS", FacetsPastMax, "MAX_FACETS" },
 	{ "31x31 patch past MAX_PATCH_PLANES", PlanesPastMax, "MAX_PATCH_PLANES" },
 };
