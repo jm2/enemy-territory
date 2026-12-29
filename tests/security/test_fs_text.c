@@ -75,7 +75,8 @@ void Sys_FreeFileList( char **list ) {}
 static int fs_filter_flag, fs_fakeChkSum;
 static cvar_t *fs_copyfiles = &debugVar, *fs_basepath = &homeVar, *fs_cdpath = &homeVar, *fs_buildpath = &homeVar, *fs_buildgame = &homeVar;
 char *FS_ShiftedStrStr( const char *string, const char *substring, int shift ) { return NULL; }
-unzFile unzReOpen( const char *path, unzFile file ) { return file; }
+static int reopenFails;
+unzFile unzReOpen( const char *path, unzFile file ) { return reopenFails ? NULL : file; }
 int unzClose( unzFile file ) { return UNZ_OK; }
 int unzOpenCurrentFile( unzFile file ) { return UNZ_OK; }
 int unzSetCurrentFileInfoPosition( unzFile file, unsigned long pos ) { return UNZ_OK; }
@@ -445,6 +446,21 @@ static void Configs( void ) {
 	otherPath.next = &dirPath;
 	Check( Open( name ) == FOLDER && FS_FOpenFileRead( name, NULL, qfalse ), "the player's own", name );
 	otherPath.next = &ownPath;
+
+	/* a pk3 the system cannot open again is a missing file to a unique open, not a quit */
+	strcpy( name, "sound/music/track.wav" );
+	reopenFails = 1;
+	{
+		fileHandle_t f = 99;
+
+		Check( FS_FOpenFileRead( name, &f, qtrue ) == -1 && !f, "a failed reopen is a missing file", name );
+		for ( k = 0; k < MAX_FILE_HANDLES; k++ ) {
+			Check( !fsh[k].handleFiles.file.z && !fsh[k].zipFile, "a failed reopen leaves no handle", name );
+		}
+		Check( FS_FOpenFileRead( name, &f, qfalse ) == OTHER && f, "a shared open needs no reopen", name );
+		memset( fsh, 0, sizeof( fsh ) );
+	}
+	reopenFails = 0;
 	fs_searchpaths = NULL;
 	com_fullyInitialized = qfalse;
 	printf( "start files: passed\n" );

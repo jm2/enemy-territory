@@ -1364,7 +1364,12 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 						// open a new file on the pakfile
 						fsh[*file].handleFiles.file.z = unzReOpen( pak->pakFilename, pak->handle );
 						if ( fsh[*file].handleFiles.file.z == NULL ) {
-							Com_Error( ERR_FATAL, "Couldn't reopen %s", pak->pakFilename );
+							// retail quit the game here, as when the system has no file
+							// left to open; the caller sees a missing file instead
+							Com_Printf( S_COLOR_YELLOW "WARNING: couldn't reopen %s for %s\n", pak->pakFilename, filename );
+							Com_Memset( &fsh[*file], 0, sizeof( fsh[*file] ) );
+							*file = 0;
+							return -1;
 						}
 					} else {
 						fsh[*file].handleFiles.file.z = pak->handle;
