@@ -296,6 +296,13 @@ typedef struct {
 
 static fileHandleData_t fsh[MAX_FILE_HANDLES];
 
+// a handle that FS_HandleForFile gave out and that is still open. Callers are native
+// code, the engine and the linked modules, so a bad one is a bug there; it gets a
+// failed call, not a read of the table's neighbours or a NULL FILE (Q3A 1941de0c)
+static qboolean FS_ValidHandle( fileHandle_t f ) {
+	return f > 0 && f < MAX_FILE_HANDLES && fsh[f].handleFiles.file.o != NULL;
+}
+
 // TTimo - show_bug.cgi?id=540
 // wether we did a reorder on the current search path when joining the server
 static qboolean fs_reordered;
@@ -409,7 +416,7 @@ static fileHandle_t FS_HandleForFile( void ) {
 }
 
 static FILE *FS_FileForHandle( fileHandle_t f ) {
-	if ( f < 0 || f > MAX_FILE_HANDLES ) {
+	if ( f < 0 || f >= MAX_FILE_HANDLES ) {
 		Com_Error( ERR_DROP, "FS_FileForHandle: %d out of range", f );
 	}
 	if ( fsh[f].zipFile == qtrue ) {
@@ -925,6 +932,9 @@ void FS_FCloseFile( fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
+	if ( !FS_ValidHandle( f ) ) {
+		return;
+	}
 	if ( fsh[f].streamed ) {
 		Sys_EndStreamedFile( f );
 	}
@@ -1817,7 +1827,7 @@ int FS_Read2( void *buffer, int len, fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !f ) {
+	if ( !FS_ValidHandle( f ) ) {
 		return 0;
 	}
 	if ( fsh[f].streamed ) {
@@ -1841,7 +1851,7 @@ int FS_Read( void *buffer, int len, fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !f || len <= 0 ) {
+	if ( !FS_ValidHandle( f ) || len <= 0 ) {
 		return 0;
 	}
 
@@ -1896,7 +1906,7 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !h ) {
+	if ( !FS_ValidHandle( h ) ) {
 		return 0;
 	}
 
@@ -1957,6 +1967,9 @@ int FS_Seek( fileHandle_t f, long offset, int origin ) {
 		return -1;
 	}
 
+	if ( !FS_ValidHandle( f ) ) {
+		return -1;
+	}
 	if ( fsh[f].streamed ) {
 		fsh[f].streamed = qfalse;
 		Sys_StreamSeek( f, offset, origin );
@@ -4614,6 +4627,9 @@ int     FS_FOpenFileByMode( const char *qpath, fileHandle_t *f, fsMode_t mode ) 
 
 int     FS_FTell( fileHandle_t f ) {
 	int pos;
+	if ( !FS_ValidHandle( f ) ) {
+		return -1;
+	}
 	if ( fsh[f].zipFile == qtrue ) {
 		pos = unztell( fsh[f].handleFiles.file.z );
 	} else {
@@ -4623,7 +4639,10 @@ int     FS_FTell( fileHandle_t f ) {
 }
 
 void    FS_Flush( fileHandle_t f ) {
-	fflush( fsh[f].handleFiles.file.o );
+	// a pk3 entry's handle holds its decoder, not a FILE
+	if ( FS_ValidHandle( f ) && !fsh[f].zipFile ) {
+		fflush( fsh[f].handleFiles.file.o );
+	}
 }
 
 // CVE-2006-2082

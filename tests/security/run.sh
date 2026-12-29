@@ -132,11 +132,25 @@ open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+''.join(fn(s,g,o) for g,o 
     ('void Hunk_FreeTempMemory( void *buf ) {',0),('void Hunk_ClearTempMemory( void ) {',0))))
 s=open('src/qcommon/files.c',encoding='latin-1').read()
 open(sys.argv[2],'w',encoding='latin-1').write(''.join(fn(s,g) for g in (
-    'int FS_LoadStack() {','static fileHandle_t FS_HandleForFile( void ) {','void FS_FCloseFile( fileHandle_t f ) {',
+    'int FS_LoadStack() {','static qboolean FS_ValidHandle( fileHandle_t f ) {','static fileHandle_t FS_HandleForFile( void ) {','void FS_FCloseFile( fileHandle_t f ) {',
     'int FS_ReadFile( const char *qpath, void **buffer ) {','void FS_FreeFile( void *buffer ) {','void FS_Shutdown( qboolean closemfp ) {')))
 R
 "$CC" $FLAGS "-DHUNK_INC=\"$OUT/hunk.inc\"" "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_READ_INC=\"$OUT/fs_read.inc\"" tests/security/test_fs_read.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_read"
 "$OUT/fs_read"
+# The handle calls, which no range or liveness test guarded but FS_FileForHandle's
+python3 - "$OUT/fs_handles.inc" <<'H'
+import sys
+s=open('src/qcommon/files.c',encoding='latin-1').read()
+def fn(sig):
+    a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(''.join(fn(g) for g in (
+    'static qboolean FS_ValidHandle( fileHandle_t f ) {','static FILE *FS_FileForHandle( fileHandle_t f ) {','int FS_filelength( fileHandle_t f ) {',
+    'void FS_FCloseFile( fileHandle_t f ) {','int FS_Read2( void *buffer, int len, fileHandle_t f ) {','int FS_Read( void *buffer, int len, fileHandle_t f ) {',
+    'int FS_Write( const void *buffer, int len, fileHandle_t h ) {','int FS_Seek( fileHandle_t f, long offset, int origin ) {',
+    'int     FS_FTell( fileHandle_t f ) {','void    FS_Flush( fileHandle_t f ) {')))
+H
+"$CC" $FLAGS "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_HANDLES_INC=\"$OUT/fs_handles.inc\"" tests/security/test_fs_handles.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_handles"
+"$OUT/fs_handles"
 JPEG=$(for f in jdapimin jdapistd jdatasrc jdcoefct jdcolor jddctmgr jdhuff jdinput jdmainct jdmarker jdmaster jdpostct jdsample jerror jmemmgr jmemnobs jutils jcomapi jidctflt; do echo src/jpeg-6/$f.c; done)
 # libjpeg's Huffman reader shifted its bit buffer through the sign bit; it is unsigned now
 # (Q3A 13b74609), so the decoder builds with every check on
