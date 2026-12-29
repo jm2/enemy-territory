@@ -334,6 +334,52 @@ float readFloat() {
 	return me.ffred;
 }
 
+/*
+A prerendered font's numbers, checked before any is kept. id's generator packs each
+glyph into a 256-pixel page, so its sizes are under 256, and it gives no metric past
+that. The native legacy modules size text and chat lines from these, so a downloaded
+font far out of range could make them write past their buffers; one that is not
+finite, or a scale that is not positive, draws nothing sensible either.
+*/
+#define FONT_MAX_METRIC 256
+#define FONT_MAX_SCALE 64.0f
+
+static qboolean R_FontFinite( float value ) {
+	unsigned int word;
+
+	memcpy( &word, &value, sizeof( word ) );
+	return ( word & 0x7f800000u ) != 0x7f800000u;
+}
+
+static qboolean R_FontMetric( int value, int least ) {
+	return value >= least && value <= FONT_MAX_METRIC;
+}
+
+static qboolean R_FontValid( const fontInfo_t *font ) {
+	const glyphInfo_t *glyph;
+	int i;
+
+	if ( !R_FontFinite( font->glyphScale ) || !( font->glyphScale > 0 ) || font->glyphScale > FONT_MAX_SCALE ) {
+		return qfalse;
+	}
+	for ( i = 0; i < GLYPHS_PER_FONT; i++ ) {
+		glyph = &font->glyphs[i];
+		if ( !R_FontMetric( glyph->height, 0 ) || !R_FontMetric( glyph->top, -FONT_MAX_METRIC ) ||
+			 !R_FontMetric( glyph->bottom, -FONT_MAX_METRIC ) || !R_FontMetric( glyph->pitch, 0 ) ||
+			 !R_FontMetric( glyph->xSkip, 0 ) || !R_FontMetric( glyph->imageWidth, 0 ) ||
+			 !R_FontMetric( glyph->imageHeight, 0 ) ) {
+			return qfalse;
+		}
+		if ( !R_FontFinite( glyph->s ) || !R_FontFinite( glyph->t ) || !R_FontFinite( glyph->s2 ) || !R_FontFinite( glyph->t2 ) ) {
+			return qfalse;
+		}
+		if ( !memchr( glyph->shaderName, 0, sizeof( glyph->shaderName ) ) ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
 void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 #ifdef BUILD_FREETYPE
 	FT_Face face;
@@ -360,11 +406,6 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	// make sure the render thread is stopped
 	R_SyncRenderThread();
 
-	if ( registeredFontCount >= MAX_FONTS ) {
-		ri.Printf( PRINT_ALL, "RE_RegisterFont: Too many fonts registered already.\n" );
-		return;
-	}
-
 	Com_sprintf( name, sizeof( name ), "fonts/%s_%i.dat", fontName, pointSize );
 	for ( i = 0; i < registeredFontCount; i++ ) {
 		if ( Q_stricmp( name, registeredFont[i].name ) == 0 ) {
@@ -373,8 +414,16 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 		}
 	}
 
+	// after the lookup, so a font already registered is still found once the table is full
+	if ( registeredFontCount >= MAX_FONTS ) {
+		ri.Printf( PRINT_ALL, "RE_RegisterFont: Too many fonts registered already.\n" );
+		return;
+	}
+
 	len = ri.FS_ReadFile( name, NULL );
 	if ( len == sizeof( fontInfo_t ) ) {
+		static fontInfo_t read;   // checked whole before the caller's is touched
+
 		ri.FS_ReadFile( name, &faceData );
 		if ( !faceData ) {
 			return;
@@ -382,27 +431,37 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 		fdOffset = 0;
 		fdFile = faceData;
 		for ( i = 0; i < GLYPHS_PER_FONT; i++ ) {
-			font->glyphs[i].height      = readInt();
-			font->glyphs[i].top         = readInt();
-			font->glyphs[i].bottom      = readInt();
-			font->glyphs[i].pitch       = readInt();
-			font->glyphs[i].xSkip       = readInt();
-			font->glyphs[i].imageWidth  = readInt();
-			font->glyphs[i].imageHeight = readInt();
-			font->glyphs[i].s           = readFloat();
-			font->glyphs[i].t           = readFloat();
-			font->glyphs[i].s2          = readFloat();
-			font->glyphs[i].t2          = readFloat();
-			font->glyphs[i].glyph       = readInt();
-			memcpy( font->glyphs[i].shaderName, &fdFile[fdOffset], 32 );
+			read.glyphs[i].height      = readInt();
+			read.glyphs[i].top         = readInt();
+			read.glyphs[i].bottom      = readInt();
+			read.glyphs[i].pitch       = readInt();
+			read.glyphs[i].xSkip       = readInt();
+			read.glyphs[i].imageWidth  = readInt();
+			read.glyphs[i].imageHeight = readInt();
+			read.glyphs[i].s           = readFloat();
+			read.glyphs[i].t           = readFloat();
+			read.glyphs[i].s2          = readFloat();
+			read.glyphs[i].t2          = readFloat();
+			read.glyphs[i].glyph       = readInt();
+			memcpy( read.glyphs[i].shaderName, &fdFile[fdOffset], 32 );
 			fdOffset += 32;
 		}
-		font->glyphScale = readFloat();
-		memcpy( font->name, &fdFile[fdOffset], MAX_QPATH );
+		read.glyphScale = readFloat();
+		// the file's own name is not used; the font is known by the one it was read as
+		Q_strncpyz( read.name, name, sizeof( read.name ) );
+		// the temporary hunk is cleared only when every file read into it is freed
+		ri.FS_FreeFile( faceData );
+		fdFile = NULL;
 
-//		memcpy(font, faceData, sizeof(fontInfo_t));
-		Q_strncpyz( font->name, name, sizeof( font->name ) );
-		for ( i = GLYPH_START; i < GLYPH_END; i++ ) {
+		if ( !R_FontValid( &read ) ) {
+			ri.Printf( PRINT_WARNING, "RE_RegisterFont: %s has a glyph or scale out of range\n", name );
+			memset( font, 0, sizeof( *font ) );
+			return;
+		}
+		memcpy( font, &read, sizeof( *font ) );
+
+		// every glyph, the last (255) too: a handle from the file means nothing here
+		for ( i = GLYPH_START; i <= GLYPH_END; i++ ) {
 			font->glyphs[i].glyph = RE_RegisterShaderNoMip( font->glyphs[i].shaderName );
 		}
 		memcpy( &registeredFont[registeredFontCount++], font, sizeof( fontInfo_t ) );

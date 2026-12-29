@@ -125,10 +125,10 @@ mkdir "$OUT/jpeg"
 for f in $JPEG; do "$CC" $FLAGS -fno-sanitize=shift,signed-integer-overflow -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
 "$CC" $FLAGS tests/security/test_images.c src/renderer/tr_image_bmp.c src/renderer/tr_image_pcx.c src/renderer/tr_image_tga.c src/renderer/tr_image_jpeg.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/images"
 "$OUT/images"
-# Shader and skin parsing, and what shaders do when drawn: the tests include the real
-# renderer files, and the linker drops what they do not reach. float-cast-overflow is
-# not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints
-for t in shader skin shade; do
+# Shader, skin and font parsing, and what shaders do when drawn: the tests include the
+# real renderer files, and the linker drops what they do not reach. float-cast-overflow
+# is not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints
+for t in shader skin shade font; do
     "$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=float-cast-overflow -ffunction-sections -fdata-sections tests/security/test_$t.c src/game/q_shared.c src/game/q_math.c -Wl,--gc-sections -lm -o "$OUT/$t"
     ASAN_OPTIONS=detect_leaks=0 "$OUT/$t"
 done
