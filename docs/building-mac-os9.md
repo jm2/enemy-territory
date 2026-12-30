@@ -10,9 +10,8 @@ The same pinned Retro68 as the Quake III port (`retro68-versions.txt`, GCC 12.2.
 works too, with `tools/Retro68-src/Console` and
 `tools/Retro68-src/InterfacesAndLibraries/SharedLibraries` beside it.
 
-`setup_retro68.sh` and `retro68-versions.txt` are Quake III's, unchanged (through its #607), and so is
-`ndif_extract.py` but for one check: it also refuses a name that Windows would read as on another
-drive (`D:name`), which would land outside the folder it extracts to. The
+`setup_retro68.sh`, `retro68-versions.txt` and `ndif_extract.py` are Quake III's, unchanged (through
+its #608). The
 file pins the Retro68 commit, its submodules and the SHA-256 of each SDK archive. Each SDK comes
 from either of two archives, each with its own pin, in any mix:
 
@@ -26,7 +25,9 @@ the same bytes: the zip is MPW's `Interfaces&Libraries` folder, and the `.img_.b
 Disk Copy 6 (NDIF) image of the OpenGL SDK volume. Quake III accepts them because a toolchain set
 up from them builds its products with no new warnings; no toolchain has been set up from them
 for this tree. unar extracts the zip, and `ndif_extract.py` lays out the disk image's files and
-resource forks as unar would, which needs `python3` for that image only.
+resource forks as unar would, which needs `python3` for that image only. It refuses a name that
+would land outside the folder it extracts to, including one that Windows reads as on another
+drive (`D:name`).
 
 For each SDK, setup looks for the original in `tools/`, then at the repository root, then for
 the alternate in the same places. Otherwise it downloads the original, then, if that fails or
