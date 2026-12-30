@@ -721,15 +721,18 @@ storage. Curvature, not the source size, decides how far it subdivides and
 how many planes and facets it makes, so this is the only way to know
 CM_GeneratePatchCollide will fit, and what it will take from the hunk. The
 builds are kept for CMod_LoadPatches while they fit cm_patchBuildLimit.
-Spans and sizes are already checked.
+Spans and sizes are already checked. Cell edges with no plane, which ET 2.60
+warned of one by one, are counted and warned of once.
 ==================
 */
 static const char *CM_ValidateBSPPatchGrids( const byte *buf, const dheader_t *header, int *remaining ) {
 	const byte *surface, *vertices;
 	vec3_t points[MAX_PATCH_VERTS];
-	int i, j, k, count, width, height, sizes[3], kept = 0;
+	int i, j, k, count, width, height, sizes[3], kept = 0, misses = 0, missPatches = 0;
 	cPatchBuild_t *build, **tail = &cm_patchBuilds;
 	const char *error;
+
+	CM_TakeGridPlaneMisses();       // what the last map's own builds counted
 
 	count = header->lumps[LUMP_SURFACES].filelen / sizeof( dsurface_t );
 	surface = buf + header->lumps[LUMP_SURFACES].fileofs;
@@ -756,6 +759,10 @@ static const char *CM_ValidateBSPPatchGrids( const byte *buf, const dheader_t *h
 		if ( error ) {
 			return error;
 		}
+		if ( ( j = CM_TakeGridPlaneMisses() ) != 0 ) {
+			misses += j;
+			missPatches++;
+		}
 		if ( kept < cm_patchBuildLimit && build ) {
 			if ( build->bytes <= cm_patchBuildLimit - kept ) {
 				kept += build->bytes;
@@ -775,6 +782,9 @@ static const char *CM_ValidateBSPPatchGrids( const byte *buf, const dheader_t *h
 				return CM_HUNK_BUDGET_ERROR;
 			}
 		}
+	}
+	if ( misses ) {
+		Com_Printf( "WARNING: CM_GridPlane unresolvable: %d cell edges in %d patches\n", misses, missPatches );
 	}
 	return NULL;
 }

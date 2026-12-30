@@ -327,8 +327,11 @@ static void SquashedSegment( void ) {
 			}
 		}
 	}
+	CM_TakeGridPlaneMisses();
 	Check( Preflight( 3, 5, points, sizes ) == NULL, "a segment on a line passes the preflight" );
+	Check( CM_TakeGridPlaneMisses() == 3 && CM_TakeGridPlaneMisses() == 0, "the preflight counts its edges with no plane, once" );
 	pc = CM_GeneratePatchCollide( 3, 5, points, qtrue );
+	Check( CM_TakeGridPlaneMisses() == 3, "the build counts the same edges" );
 	Check( pc && pc->numFacets >= 1 && sizes[1] == pc->numFacets * (int)sizeof( facet_t ) &&
 		   sizes[2] == pc->numPlanes * (int)sizeof( patchPlane_t ) && !zoneLive, "a segment on a line loads, its flat cells dropped" );
 	for ( i = 0; i < pc->numFacets; i++ ) {
@@ -434,6 +437,27 @@ static void KeptBuilds( void ) {
 
 /* Rounding at huge coordinates can leave a winding's points on alternate sides of a
  * border: each chop then makes half as many points again. */
+/* A plane with one part past float range, from finite points far apart: the
+ * cross product (0, 0, -inf) normalizes to (0, 0, NaN, NaN). It was stored, and as
+ * NaN compares false, every later query then matched it. Refused now, from both
+ * lookups. */
+static void PartNaN( void ) {
+	vec3_t a = { 0, 0, 0 }, b = { 5e19f, 0, 0 }, c = { 5e19f, 5e19f, 0 };
+	vec3_t p = { 0, 0, 7 }, q = { 1, 0, 7 }, r = { 1, 1, 7 };
+	float nanPlane[4] = { 0, 0, 1, 0 }, infPlane[4] = { 0, 0, 1, 0 };
+	int flipped;
+
+	nanPlane[3] = nanf( "" );
+	infPlane[2] = INFINITY;
+	numPlanes = 0;
+	Check( CM_FindPlane( a, b, c ) == CM_PATCH_UNRESOLVABLE_PLANE && numPlanes == 0, "a plane part NaN is refused, not stored" );
+	Check( CM_FindPlane( p, q, r ) == 0 && numPlanes == 1, "a later plane is its own" );
+	Check( CM_FindPlane2( nanPlane, &flipped ) == CM_PATCH_UNRESOLVABLE_PLANE && CM_FindPlane2( infPlane, &flipped ) == CM_PATCH_UNRESOLVABLE_PLANE &&
+		   numPlanes == 1, "a bevel plane not finite is refused" );
+	Check( !strcmp( CM_PatchPlaneError( CM_PATCH_UNRESOLVABLE_PLANE ), "unresolvable collision patch plane" ), "with the loader's error" );
+	numPlanes = 0;
+}
+
 static void AlternateSides( void ) {
 	static vec3_t normal = { 0, 0, 1 };
 	winding_t *w;
@@ -452,6 +476,7 @@ static void AlternateSides( void ) {
 }
 
 int main( void ) {
+	PartNaN();
 	AlternateSides();
 	FacetOwnership();
 	CopyOwnership();

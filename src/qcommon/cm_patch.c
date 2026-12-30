@@ -533,6 +533,28 @@ void CM_SnapVector( vec3_t normal ) {
 
 /*
 ==================
+CM_PatchPlaneFinite
+
+A plane is stored only if all four values are finite: one NaN compares false to
+everything, so CM_FindPlane then matched every later query to it. The float's
+bits are read, so no finite-math flag can drop the test (Q3A e4dae625).
+==================
+*/
+static qboolean CM_PatchPlaneFinite( const float plane[4] ) {
+	unsigned int word;
+	int i;
+
+	for ( i = 0 ; i < 4 ; i++ ) {
+		memcpy( &word, plane + i, sizeof( word ) );
+		if ( ( word & 0x7f800000u ) == 0x7f800000u ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/*
+==================
 CM_FindPlane2
 ==================
 */
@@ -544,6 +566,11 @@ int CM_FindPlane2( float plane[4], int *flipped ) {
 		if ( CM_PlaneEqual( &planes[i], plane, flipped ) ) {
 			return i;
 		}
+	}
+
+	// a bevel of a winding too big for floats
+	if ( !CM_PatchPlaneFinite( plane ) ) {
+		return CM_PATCH_UNRESOLVABLE_PLANE;
 	}
 
 	// add a new plane
@@ -600,8 +627,9 @@ static int CM_FindPlane( float *p1, float *p2, float *p3 ) {
 		return i;
 	}
 
-	// points far enough apart overflow the cross product, and BaseWindingForPlane drops on NaN
-	if ( plane[0] != plane[0] && plane[1] != plane[1] && plane[2] != plane[2] ) {
+	// points far enough apart overflow the cross product, and BaseWindingForPlane drops on NaN.
+	// One part of it can overflow alone, as (0, 0, NaN, NaN): that plane was stored
+	if ( !CM_PatchPlaneFinite( plane ) ) {
 		return CM_PATCH_UNRESOLVABLE_PLANE;
 	}
 
@@ -646,6 +674,23 @@ static int CM_PointOnPlaneSide( float *p, int planeNum ) {
 	return SIDE_ON;
 }
 
+// the cell edges CM_GridPlane found no plane for, since CM_TakeGridPlaneMisses last asked
+static int gridPlaneMisses;
+
+/*
+==================
+CM_TakeGridPlaneMisses
+
+How many cell edges CM_GridPlane found no plane for since the last call.
+==================
+*/
+int CM_TakeGridPlaneMisses( void ) {
+	int misses = gridPlaneMisses;
+
+	gridPlaneMisses = 0;
+	return misses;
+}
+
 /*
 ==================
 CM_GridPlane
@@ -664,8 +709,10 @@ static int  CM_GridPlane( int gridPlanes[MAX_GRID_SIZE][MAX_GRID_SIZE][2], int i
 	}
 
 	// both triangles degenerate: ET 2.60 warns and goes on (Q3A drops); the
-	// cell's facet has no surface plane, so CM_ValidateFacet discards it
-	Com_Printf( "WARNING: CM_GridPlane unresolvable\n" );
+	// cell's facet has no surface plane, so CM_ValidateFacet discards it. ET
+	// printed a warning per edge, thousands for one patch, each a console line
+	// and a log write; the map's preflight now counts them and warns once
+	gridPlaneMisses++;
 	return -1;
 }
 
@@ -894,6 +941,7 @@ static const char *CM_AddFacetBevels( facet_t *facet ) {
 	vec3_t mins, maxs, vec, vec2;
 	int borderCapacity = sizeof( facet->borderPlanes ) / sizeof( facet->borderPlanes[0] );
 	int bevelCapacity = borderCapacity;
+	const char *error;
 
 #ifndef ADDBEVELS
 	return NULL;
@@ -961,9 +1009,9 @@ static const char *CM_AddFacetBevels( facet_t *facet ) {
 					return "MAX_FACET_BORDERS";
 				}
 				facet->borderPlanes[facet->numBorders] = CM_FindPlane2( plane, &flipped );
-				if ( facet->borderPlanes[facet->numBorders] < -1 ) {
+				if ( ( error = CM_PatchPlaneError( facet->borderPlanes[facet->numBorders] ) ) != NULL ) {
 					FreeWinding( w );
-					return "MAX_PATCH_PLANES";
+					return error;
 				}
 				facet->borderNoAdjust[facet->numBorders] = 0;
 				facet->borderInward[facet->numBorders] = flipped;
@@ -1049,9 +1097,9 @@ static const char *CM_AddFacetBevels( facet_t *facet ) {
 						return "MAX_FACET_BORDERS";
 					}
 					facet->borderPlanes[facet->numBorders] = CM_FindPlane2( plane, &flipped );
-					if ( facet->borderPlanes[facet->numBorders] < -1 ) {
+					if ( ( error = CM_PatchPlaneError( facet->borderPlanes[facet->numBorders] ) ) != NULL ) {
 						FreeWinding( w );
-						return "MAX_PATCH_PLANES";
+						return error;
 					}
 
 					for ( k = 0; k < facet->numBorders; k++ ) {

@@ -1027,6 +1027,28 @@ void CG_DrawLine(const vec3_t start, const vec3_t end, float width, const vec4_t
 */
 
 /**
+ * @brief CG_ChatLines
+ * Mac OS 9 port: the team chat's line count, from a HUD's chat box over a font's line
+ * height, indexes the 128 lines of teamChatMsgs modulo itself. A font or a HUD from a
+ * pk3 could make it 0 or less (a division by zero, or an index past the lines) or more
+ * than the lines, so it is kept to 1 to TEAMCHAT_MSG_MAX.
+ * @param[in] lines
+ * @return
+ */
+int CG_ChatLines(float lines)
+{
+	if (lines >= TEAMCHAT_MSG_MAX)
+	{
+		return TEAMCHAT_MSG_MAX;
+	}
+	if (lines >= 1)
+	{
+		return (int)lines;
+	}
+	return 1;   // NaN too
+}
+
+/**
  * @brief CG_DrawChatLines
  * @param[in] chatPosX
  * @param[in] chatPosY
@@ -1051,6 +1073,8 @@ void CG_DrawChatLines(float chatPosX, float chatPosY, float chatWidth, int chatH
 	qhandle_t    flag        = 0;
 	fontHelper_t *font       = &cgs.media.limboFont2;
 	int          maxLineLength;
+
+	chatHeight = CG_ChatLines(chatHeight);
 
 	maxLineLength = (chatWidth - (showFlag ? (16.f * scale * 5.f) : 0)) / ((float)Q_UTF8_GetGlyph(font, "A")->xSkip * scale * Q_UTF8_GlyphScale(font));
 
@@ -1146,7 +1170,7 @@ void CG_DrawTeamInfo(hudComponent_t *comp)
 	if (cgs.teamLastChatPos != cgs.teamChatPos)
 	{
 		float lineHeight = CG_Text_Height_Ext("A", CG_ComputeScale(comp), 0, &cgs.media.limboFont2) * 1.75f;
-		int   chatHeight = comp->location.h / lineHeight;
+		int   chatHeight = CG_ChatLines(comp->location.h / lineHeight);
 
 		if (comp->showBackGround)
 		{

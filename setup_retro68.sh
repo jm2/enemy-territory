@@ -19,9 +19,10 @@ BUILD_WORK_DIR="$(pwd)/tools/Retro68-work"
 
 # The Retro68 commit, its submodules and the SDK archive digests are pinned
 # in retro68-versions.txt, which setup_retro68.ps1 reads too (issue #227).
-# macintoshgarden.org has been intermittently unreachable; if you can't fetch
-# fresh copies you can drop the originals at the repo root or in tools/ and
-# this script will pick them up. The URLs are only used as a last resort.
+# Each SDK comes from either of two pinned archives: the Macintosh Garden
+# original or the Macintosh Repository alternate. Drop either at the repo root
+# or in tools/ and this script picks it up; the URLs are only used as a last
+# resort (the Macintosh Garden ones answered 404 in December 2026).
 VERSIONS_FILE="$(pwd)/retro68-versions.txt"
 RETRO68_URL=""
 RETRO68_COMMIT=""
@@ -32,6 +33,12 @@ MPW_SHA256=""
 OPENGL_FILE=""
 OPENGL_URL=""
 OPENGL_SHA256=""
+MPW_ALT_FILE=""
+MPW_ALT_URL=""
+MPW_ALT_SHA256=""
+OPENGL_ALT_FILE=""
+OPENGL_ALT_URL=""
+OPENGL_ALT_SHA256=""
 
 versions_error() {
     echo "Error: $VERSIONS_FILE: $1"
@@ -52,7 +59,8 @@ read_versions() {
         key="${line%%=*}"
         value="${line#*=}"
         case "$key" in
-            RETRO68_URL|MPW_FILE|MPW_URL|OPENGL_FILE|OPENGL_URL)
+            RETRO68_URL|MPW_FILE|MPW_URL|OPENGL_FILE|OPENGL_URL|\
+            MPW_ALT_FILE|MPW_ALT_URL|OPENGL_ALT_FILE|OPENGL_ALT_URL)
                 [ -n "$value" ] || versions_error "$key is empty."
                 ;;
             RETRO68_COMMIT)
@@ -64,7 +72,7 @@ read_versions() {
                 RETRO68_SUBMODULES+=("$value")
                 continue
                 ;;
-            MPW_SHA256|OPENGL_SHA256)
+            MPW_SHA256|OPENGL_SHA256|MPW_ALT_SHA256|OPENGL_ALT_SHA256)
                 [[ $value =~ ^[0-9a-f]{64}$ ]] || versions_error "$key is not a SHA-256: $value"
                 ;;
             *) versions_error "unknown line: $line" ;;
@@ -72,7 +80,9 @@ read_versions() {
         printf -v "$key" '%s' "$value"
     done < "$VERSIONS_FILE"
     for key in RETRO68_URL RETRO68_COMMIT MPW_FILE MPW_URL MPW_SHA256 \
-               OPENGL_FILE OPENGL_URL OPENGL_SHA256; do
+               OPENGL_FILE OPENGL_URL OPENGL_SHA256 \
+               MPW_ALT_FILE MPW_ALT_URL MPW_ALT_SHA256 \
+               OPENGL_ALT_FILE OPENGL_ALT_URL OPENGL_ALT_SHA256; do
         [ -n "${!key}" ] || versions_error "$key is missing."
     done
     [ "${#RETRO68_SUBMODULES[@]}" -gt 0 ] || versions_error "RETRO68_SUBMODULE is missing."
@@ -84,7 +94,7 @@ echo "Retro68 Setup Script"
 echo "=========================================="
 echo "This will:"
 echo "1. Clone Retro68 at the commit pinned in retro68-versions.txt"
-echo "2. Locate or download MPW & OpenGL SDKs (.sit) and check their SHA-256"
+echo "2. Locate or download the MPW & OpenGL SDKs and check their SHA-256"
 echo "3. Inject them into Retro68-src/InterfacesAndLibraries"
 echo "4. Move old build directories aside (unless resuming)"
 echo "5. Rebuild Retro68 completely"
@@ -167,7 +177,7 @@ checked_out_submodules() {
 }
 pinned_submodules() {
     local pin
-    for pin in "${RETRO68_SUBMODULES[@]}"; do
+    for pin in ${RETRO68_SUBMODULES[@]+"${RETRO68_SUBMODULES[@]}"}; do
         echo " ${pin#* } ${pin%% *}"
     done | LC_ALL=C sort
 }
@@ -247,75 +257,147 @@ sit_matches() {
     return 1
 }
 
-# Resolve a SIT file whose SHA-256 matches the pin: tools/<name>, then
-# repo-root <name>, else download. The repo-root fallback is the friendly path
-# for offline setups when macintoshgarden is down — drop the file alongside
-# the script and re-run. Nothing is extracted from a copy that does not match,
-# and no local copy is deleted or overwritten. A download is written to
-# tools/<name>.part and renamed to tools/<name> only once it matches.
-locate_or_fetch_sit() {
-    # Status messages go to stderr; only the resolved path goes to stdout, so
-    # `VAR=$(locate_or_fetch_sit ...)` captures just the path.
-    local fname="$1"
-    local url="$2"
-    local want="$3"
-    local candidate
-
-    for candidate in "tools/$fname" "$fname"; do
-        [ -e "$candidate" ] || continue
-        if sit_matches "$candidate" "$want"; then
-            echo "  Using $candidate (SHA-256 matches retro68-versions.txt)" >&2
-            echo "$candidate"
-            return 0
-        fi
-    done
-    if [ -e "tools/$fname" ]; then
-        echo "Error: no copy of $fname matches its pinned SHA-256." >&2
-        echo "Replace tools/$fname with a good copy, or move it away so setup can download one." >&2
-        return 1
+# download URL OUT: wget URL into OUT. A Macintosh Repository download page
+# (https://www.macintoshrepository.org/download.php?id=N) serves its file only
+# through the page's download form: setup posts the form's one-time token back
+# to the form's action on the same site, with the page's cookie, as a browser
+# does.
+download() {
+    local url="$1" out="$2" action="" token="" status=0
+    # In variables, so bash 3.2 and bash 5 read the patterns alike.
+    local action_re='^https://www\.macintoshrepository\.org/download\.php\?[A-Za-z0-9=&_]+$'
+    local token_re='^[A-Za-z0-9+/=]+$'
+    case "$url" in
+        "https://www.macintoshrepository.org/download.php?id="*) ;;
+        *)
+            wget --quiet --show-progress -O "$out" "$url"
+            return
+            ;;
+    esac
+    if wget --quiet --save-cookies "$out.cookies" --keep-session-cookies -O "$out.page" "$url"; then
+        action=$(sed -n 's/.*<form id="d_form1" action="\([^"]*\)".*/\1/p' "$out.page" |
+            sed -n 's/&amp;/\&/g; 1p')
+        token=$(sed -n '/<form id="d_form1"/,/<\/form>/s/.*name="d" value="\([^"]*\)".*/\1/p' "$out.page" |
+            sed -n 1p)
     fi
-    echo "  No local copy of $fname; attempting download..." >&2
-    if ! command -v wget &> /dev/null; then
-        echo "Error: wget is required only when $fname is not cached." >&2
-        echo "Place it at the repo root or in tools/, or install wget." >&2
-        return 1
+    if [[ $action =~ $action_re ]] && [[ $token =~ $token_re ]]; then
+        token=$(printf '%s' "$token" | sed 's/+/%2B/g; s|/|%2F|g; s/=/%3D/g')
+        wget --quiet --show-progress --load-cookies "$out.cookies" \
+            --post-data "d=$token&via_http=1" -O "$out" "$action" || status=$?
+    else
+        echo "  $url showed no download form; try again later, or download" >&2
+        echo "  the file from that page in a browser." >&2
+        status=1
     fi
-    rm -f "tools/$fname.part"
-    if ! wget --quiet --show-progress -O "tools/$fname.part" "$url"; then
-        rm -f "tools/$fname.part"
-        echo "Error: could not obtain $fname (and download failed)." >&2
-        echo "Place it at the repo root or in tools/ and re-run." >&2
-        return 1
-    fi
-    if ! sit_matches "tools/$fname.part" "$want"; then
-        rm -f "tools/$fname.part"
-        echo "Error: the download of $fname from $url was discarded." >&2
-        echo "Place a copy that matches at the repo root or in tools/ and re-run." >&2
-        return 1
-    fi
-    mv "tools/$fname.part" "tools/$fname"
-    echo "tools/$fname"
+    rm -f "$out.cookies" "$out.page"
+    return "$status"
 }
 
-# Check both archives before extracting either.
-MPW_SIT=$(locate_or_fetch_sit "$MPW_FILE" "$MPW_URL" "$MPW_SHA256") || exit 1
-OPENGL_SIT=$(locate_or_fetch_sit "$OPENGL_FILE" "$OPENGL_URL" "$OPENGL_SHA256") || exit 1
-mkdir -p "$SDK_DEST"
+# locate_or_fetch_sdk FILE URL SHA256 ALT_FILE ALT_URL ALT_SHA256: resolve
+# one SDK to an archive whose SHA-256 matches its own pin, and print
+# "<0 or 1> <path>": 0 for FILE, 1 for ALT_FILE. Either archive will do
+# (retro68-versions.txt says why). Setup looks for tools/FILE, FILE at the
+# repo root, tools/ALT_FILE, then ALT_FILE at the repo root; the repo-root
+# fallback is the friendly path for offline setups: drop the file alongside
+# the script and re-run. Nothing is extracted from a copy that does not
+# match, and no local copy is deleted or overwritten, so a tools/ copy of
+# either that does not match stops setup before anything is downloaded.
+# Otherwise FILE, then ALT_FILE, is downloaded to tools/<name>.part, which
+# becomes tools/<name> only once it matches.
+locate_or_fetch_sdk() {
+    # Status messages go to stderr; only the result goes to stdout, so
+    # `VAR=$(locate_or_fetch_sdk ...)` captures just that.
+    local names=("$1" "$4") urls=("$2" "$5") pins=("$3" "$6")
+    local i candidate fname
 
-# extract_sit ARCHIVE SHA256 DEST: hash the archive again right before
-# extracting it, since it was checked before the other one (issue #406).
-extract_sit() {
-    if ! sit_matches "$1" "$2"; then
-        echo "Error: $1 changed after it was checked; it was not extracted."
+    for i in 0 1; do
+        for candidate in "tools/${names[i]}" "${names[i]}"; do
+            [ -e "$candidate" ] || continue
+            if sit_matches "$candidate" "${pins[i]}"; then
+                echo "  Using $candidate (SHA-256 matches retro68-versions.txt)" >&2
+                echo "$i $candidate"
+                return 0
+            fi
+        done
+    done
+    for fname in "$1" "$4"; do
+        if [ -e "tools/$fname" ]; then
+            echo "Error: no copy of $1 or $4 matches its pinned SHA-256." >&2
+            echo "Replace tools/$fname with a good copy, or move it away so setup can download one." >&2
+            return 1
+        fi
+    done
+    echo "  No local copy of $1 or $4; attempting download..." >&2
+    if ! command -v wget &> /dev/null; then
+        echo "Error: wget is required only when neither $1 nor $4 is cached." >&2
+        echo "Place either at the repo root or in tools/, or install wget." >&2
+        return 1
+    fi
+    for i in 0 1; do
+        fname="${names[i]}"
+        rm -f "tools/$fname.part"
+        if ! download "${urls[i]}" "tools/$fname.part"; then
+            rm -f "tools/$fname.part"
+            echo "  Could not download $fname from ${urls[i]}." >&2
+            continue
+        fi
+        if ! sit_matches "tools/$fname.part" "${pins[i]}"; then
+            rm -f "tools/$fname.part"
+            echo "  The download of $fname from ${urls[i]} was discarded." >&2
+            continue
+        fi
+        mv "tools/$fname.part" "tools/$fname"
+        echo "$i tools/$fname"
+        return 0
+    done
+    echo "Error: could not obtain $1 or $4." >&2
+    echo "Place either at the repo root or in tools/ and re-run." >&2
+    return 1
+}
+
+# Check both SDKs before extracting either. The OpenGL alternate is a disk
+# image, which ndif_extract.py reads (unar cannot); anything else goes to unar.
+MPW_PICK=$(locate_or_fetch_sdk "$MPW_FILE" "$MPW_URL" "$MPW_SHA256" \
+    "$MPW_ALT_FILE" "$MPW_ALT_URL" "$MPW_ALT_SHA256") || exit 1
+OPENGL_PICK=$(locate_or_fetch_sdk "$OPENGL_FILE" "$OPENGL_URL" "$OPENGL_SHA256" \
+    "$OPENGL_ALT_FILE" "$OPENGL_ALT_URL" "$OPENGL_ALT_SHA256") || exit 1
+MPW_ARCHIVE="${MPW_PICK#* }"
+MPW_PIN="$MPW_SHA256"
+[ "${MPW_PICK%% *}" = 0 ] || MPW_PIN="$MPW_ALT_SHA256"
+OPENGL_ARCHIVE="${OPENGL_PICK#* }"
+OPENGL_PIN="$OPENGL_SHA256"
+OPENGL_EXTRACTOR=unar
+if [ "${OPENGL_PICK%% *}" != 0 ]; then
+    OPENGL_PIN="$OPENGL_ALT_SHA256"
+    OPENGL_EXTRACTOR=ndif_extract.py
+    if ! command -v python3 &> /dev/null; then
+        echo "Error: python3 is required to extract $OPENGL_ARCHIVE (a disk image)."
+        echo "Install python3, or use $OPENGL_FILE instead."
         exit 1
     fi
-    rm -rf "$3"
-    unar -q -f "$1" -o "$3"
+fi
+mkdir -p "$SDK_DEST"
+
+# extract_sdk EXTRACTOR ARCHIVE SHA256 DEST: hash the archive again right
+# before extracting it, since it was checked before the other one (issue
+# #406). EXTRACTOR is unar or ndif_extract.py, which lays out a disk image's
+# files as unar lays out an archive's.
+extract_sdk() {
+    if ! sit_matches "$2" "$3"; then
+        echo "Error: $2 changed after it was checked; it was not extracted."
+        exit 1
+    fi
+    rm -rf "$4"
+    if [ "$1" = ndif_extract.py ]; then
+        python3 ndif_extract.py "$2" "$4"
+    else
+        unar -q -f "$2" -o "$4"
+    fi
 }
 
 # Extract MPW
 echo "Extracting MPW..."
-extract_sit "$MPW_SIT" "$MPW_SHA256" "tools/temp_mpw"
+extract_sdk unar "$MPW_ARCHIVE" "$MPW_PIN" "tools/temp_mpw"
 
 # Move Interfaces&Libraries content from MPW to Retro68 src
 echo "Injecting MPW Interfaces&Libraries..."
@@ -332,7 +414,7 @@ fi
 
 # Extract OpenGL
 echo "Extracting OpenGL SDK..."
-extract_sit "$OPENGL_SIT" "$OPENGL_SHA256" "tools/temp_opengl"
+extract_sdk "$OPENGL_EXTRACTOR" "$OPENGL_ARCHIVE" "$OPENGL_PIN" "tools/temp_opengl"
 
 echo "Injecting OpenGL headers/libs..."
 mkdir -p "$SDK_DEST/Libraries"

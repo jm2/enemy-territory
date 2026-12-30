@@ -296,6 +296,13 @@ typedef struct {
 
 static fileHandleData_t fsh[MAX_FILE_HANDLES];
 
+// a handle that FS_HandleForFile gave out and that is still open. Callers are native
+// code, the engine and the linked modules, so a bad one is a bug there; it gets a
+// failed call, not a read of the table's neighbours or a NULL FILE (Q3A 1941de0c)
+static qboolean FS_ValidHandle( fileHandle_t f ) {
+	return f > 0 && f < MAX_FILE_HANDLES && fsh[f].handleFiles.file.o != NULL;
+}
+
 // TTimo - show_bug.cgi?id=540
 // wether we did a reorder on the current search path when joining the server
 static qboolean fs_reordered;
@@ -409,7 +416,7 @@ static fileHandle_t FS_HandleForFile( void ) {
 }
 
 static FILE *FS_FileForHandle( fileHandle_t f ) {
-	if ( f < 0 || f > MAX_FILE_HANDLES ) {
+	if ( f < 0 || f >= MAX_FILE_HANDLES ) {
 		Com_Error( ERR_DROP, "FS_FileForHandle: %d out of range", f );
 	}
 	if ( fsh[f].zipFile == qtrue ) {
@@ -925,6 +932,9 @@ void FS_FCloseFile( fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
+	if ( !FS_ValidHandle( f ) ) {
+		return;
+	}
 	if ( fsh[f].streamed ) {
 		Sys_EndStreamedFile( f );
 	}
@@ -1364,7 +1374,13 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 						// open a new file on the pakfile
 						fsh[*file].handleFiles.file.z = unzReOpen( pak->pakFilename, pak->handle );
 						if ( fsh[*file].handleFiles.file.z == NULL ) {
-							Com_Error( ERR_FATAL, "Couldn't reopen %s", pak->pakFilename );
+							// retail quit the game here, as when the system has no file
+							// left to open; the caller sees a missing file instead. The slot is
+							// cleared first: the warning can open etconsole.log in it.
+							Com_Memset( &fsh[*file], 0, sizeof( fsh[*file] ) );
+							*file = 0;
+							Com_Printf( S_COLOR_YELLOW "WARNING: couldn't reopen %s for %s\n", pak->pakFilename, filename );
+							return -1;
 						}
 					} else {
 						fsh[*file].handleFiles.file.z = pak->handle;
@@ -1812,7 +1828,7 @@ int FS_Read2( void *buffer, int len, fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !f ) {
+	if ( !FS_ValidHandle( f ) ) {
 		return 0;
 	}
 	if ( fsh[f].streamed ) {
@@ -1836,7 +1852,7 @@ int FS_Read( void *buffer, int len, fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !f || len <= 0 ) {
+	if ( !FS_ValidHandle( f ) || len <= 0 ) {
 		return 0;
 	}
 
@@ -1891,7 +1907,7 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !h ) {
+	if ( !FS_ValidHandle( h ) ) {
 		return 0;
 	}
 
@@ -1952,6 +1968,9 @@ int FS_Seek( fileHandle_t f, long offset, int origin ) {
 		return -1;
 	}
 
+	if ( !FS_ValidHandle( f ) ) {
+		return -1;
+	}
 	if ( fsh[f].streamed ) {
 		fsh[f].streamed = qfalse;
 		Sys_StreamSeek( f, offset, origin );
@@ -2167,10 +2186,17 @@ int FS_ReadFile( const char *qpath, void **buffer ) {
 		return len;
 	}
 
+	// a file too big for the temp hunk still drops, now with the file closed first:
+	// the drop left it open, one of the MAX_FILE_HANDLES slots lost each time, and
+	// the load count never back to 0
+	buf = len >= 0 && len < INT_MAX ? Hunk_TryAllocateTempMemory( len + 1 ) : NULL;
+	if ( !buf ) {
+		FS_FCloseFile( h );
+		*buffer = NULL;
+		Com_Error( ERR_DROP, "FS_ReadFile: no temp memory for %s, %i bytes", qpath, len );
+	}
 	fs_loadCount++;
 	fs_loadStack++;
-
-	buf = Hunk_AllocateTempMemory( len + 1 );
 	*buffer = buf;
 
 	// a short read leaves the rest of this buffer as whatever the hunk held
@@ -2433,7 +2459,7 @@ DIRECTORY SCANNING FUNCTIONS
 #define MAX_FOUND_FILES 0x1000
 
 static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
-	int len, at, newdep;
+	int len, at, newdep, copied;
 
 	newdep = 0;
 	zpath[0] = 0;
@@ -2448,8 +2474,11 @@ static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
 		}
 		at++;
 	}
-	strcpy( zpath, zname );
-	zpath[len] = 0;
+	// zpath is MAX_ZPATH bytes: copy only the directory part, bounded whatever the
+	// caller passed; this runs once per pk3 entry, so write no more than needed
+	copied = len < MAX_ZPATH ? len : MAX_ZPATH - 1;
+	Com_Memcpy( zpath, zname, copied );
+	zpath[copied] = 0;
 	*depth = newdep;
 
 	return len;
@@ -2508,7 +2537,9 @@ char **FS_ListFilteredFiles( const char *path, const char *extension, char *filt
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
-	if ( !path ) {
+	// a list path is a qpath, shorter than MAX_ZPATH; the modules and "dir" pass any
+	// length, and a longer one wrote past zpath in FS_ReturnPath
+	if ( !path || strlen( path ) >= MAX_ZPATH ) {
 		*numfiles = 0;
 		return NULL;
 	}
@@ -3450,8 +3481,10 @@ void FS_Shutdown( qboolean closemfp ) {
 	searchpath_t    *p, *next;
 	int i;
 
+	// the game modules' handles, as retail, and any handle that reads through a
+	// pack freed below, which was left pointing at it (Quake III's port, d7c8202)
 	for ( i = 0; i < MAX_FILE_HANDLES; i++ ) {
-		if ( fsh[i].fileSize ) {
+		if ( fsh[i].fileSize || ( fsh[i].zipFile && !fsh[i].handleFiles.unique ) ) {
 			FS_FCloseFile( i );
 		}
 	}
@@ -4595,6 +4628,9 @@ int     FS_FOpenFileByMode( const char *qpath, fileHandle_t *f, fsMode_t mode ) 
 
 int     FS_FTell( fileHandle_t f ) {
 	int pos;
+	if ( !FS_ValidHandle( f ) ) {
+		return -1;
+	}
 	if ( fsh[f].zipFile == qtrue ) {
 		pos = unztell( fsh[f].handleFiles.file.z );
 	} else {
@@ -4604,7 +4640,10 @@ int     FS_FTell( fileHandle_t f ) {
 }
 
 void    FS_Flush( fileHandle_t f ) {
-	fflush( fsh[f].handleFiles.file.o );
+	// a pk3 entry's handle holds its decoder, not a FILE
+	if ( FS_ValidHandle( f ) && !fsh[f].zipFile ) {
+		fflush( fsh[f].handleFiles.file.o );
+	}
 }
 
 // CVE-2006-2082

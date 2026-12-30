@@ -118,20 +118,81 @@ K
 "$CC" $FLAGS "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_TEXT_INC=\"$OUT/fs_text.inc\"" tests/security/test_fs_text.c src/qcommon/fs_path.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_text"
 mkdir "$OUT/fs_home"
 "$OUT/fs_text" all "$OUT/fs_home"
+# FS_ReadFile and its neighbours over the real temp hunk: their files need the whole engine
+python3 - "$OUT/hunk.inc" "$OUT/fs_read.inc" <<'R'
+import sys
+def fn(s, sig, optional=False):
+    if optional and sig not in s:
+        return ''
+    a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+s=open('src/qcommon/common.c',encoding='latin-1').read()
+a=s.index('#define HUNK_MAGIC'); b=s.index('static int s_hunkTotal;\n')+len('static int s_hunkTotal;\n')
+open(sys.argv[1],'w',encoding='latin-1').write(s[a:b]+''.join(fn(s,g,o) for g,o in (
+    ('static void Hunk_SwapBanks( void ) {',0),('void *Hunk_TryAllocateTempMemory( int size ) {',1),('void *Hunk_AllocateTempMemory( int size ) {',0),
+    ('void Hunk_FreeTempMemory( void *buf ) {',0),('void Hunk_ClearTempMemory( void ) {',0))))
+s=open('src/qcommon/files.c',encoding='latin-1').read()
+open(sys.argv[2],'w',encoding='latin-1').write(''.join(fn(s,g) for g in (
+    'int FS_LoadStack() {','static qboolean FS_ValidHandle( fileHandle_t f ) {','static fileHandle_t FS_HandleForFile( void ) {','void FS_FCloseFile( fileHandle_t f ) {',
+    'int FS_ReadFile( const char *qpath, void **buffer ) {','void FS_FreeFile( void *buffer ) {','void FS_Shutdown( qboolean closemfp ) {')))
+R
+"$CC" $FLAGS "-DHUNK_INC=\"$OUT/hunk.inc\"" "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_READ_INC=\"$OUT/fs_read.inc\"" tests/security/test_fs_read.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_read"
+"$OUT/fs_read"
+# The handle calls, which no range or liveness test guarded but FS_FileForHandle's
+python3 - "$OUT/fs_handles.inc" <<'H'
+import sys
+s=open('src/qcommon/files.c',encoding='latin-1').read()
+def fn(sig):
+    a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(''.join(fn(g) for g in (
+    'static qboolean FS_ValidHandle( fileHandle_t f ) {','static FILE *FS_FileForHandle( fileHandle_t f ) {','int FS_filelength( fileHandle_t f ) {',
+    'void FS_FCloseFile( fileHandle_t f ) {','int FS_Read2( void *buffer, int len, fileHandle_t f ) {','int FS_Read( void *buffer, int len, fileHandle_t f ) {',
+    'int FS_Write( const void *buffer, int len, fileHandle_t h ) {','int FS_Seek( fileHandle_t f, long offset, int origin ) {',
+    'int     FS_FTell( fileHandle_t f ) {','void    FS_Flush( fileHandle_t f ) {')))
+H
+"$CC" $FLAGS "-DFS_TYPES_INC=\"$OUT/fs_types.inc\"" "-DFS_HANDLES_INC=\"$OUT/fs_handles.inc\"" tests/security/test_fs_handles.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/fs_handles"
+"$OUT/fs_handles"
 JPEG=$(for f in jdapimin jdapistd jdatasrc jdcoefct jdcolor jddctmgr jdhuff jdinput jdmainct jdmarker jdmaster jdpostct jdsample jerror jmemmgr jmemnobs jutils jcomapi jidctflt; do echo src/jpeg-6/$f.c; done)
-# libjpeg's Huffman reader shifts its bit buffer through the sign bit by design. Harmless: its
-# memory errors are what matter, so only that check is off for it.
+# libjpeg's Huffman reader shifted its bit buffer through the sign bit; it is unsigned now
+# (Q3A 13b74609), so the decoder builds with every check on
 mkdir "$OUT/jpeg"
-for f in $JPEG; do "$CC" $FLAGS -fno-sanitize=shift,signed-integer-overflow -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
+for f in $JPEG; do "$CC" $FLAGS -c "$f" -o "$OUT/jpeg/$(basename "$f").o"; done
 "$CC" $FLAGS tests/security/test_images.c src/renderer/tr_image_bmp.c src/renderer/tr_image_pcx.c src/renderer/tr_image_tga.c src/renderer/tr_image_jpeg.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/images"
 "$OUT/images"
-# Shader and skin parsing, and what shaders do when drawn: the tests include the real
-# renderer files, and the linker drops what they do not reach. float-cast-overflow is
-# not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints
-for t in shader skin shade; do
+# SaveJPG, the screenshot writer, with the compressor the game links; its bit buffers are
+# unsigned too (13b74609), and a full buffer spills to scratch instead of past its end
+python3 - "$OUT/savejpg.inc" <<'J'
+import sys
+s=open('src/renderer/tr_image.c',encoding='latin-1').read()
+a=s.index('typedef struct {\n\tstruct jpeg_destination_mgr pub;')
+b=s.index('\n}\n',s.index('void SaveJPG('))+3
+open(sys.argv[1],'w',encoding='latin-1').write('#line %d "src/renderer/tr_image.c"\n'%(s.count('\n',0,a)+1)+s[a:b])
+J
+for f in jcapimin jchuff jcinit jccoefct jccolor jfdctflt jcdctmgr jcphuff jcmainct jcmarker jcmaster jcparam jcprepct jcsample; do "$CC" $FLAGS -c src/jpeg-6/$f.c -o "$OUT/jpeg/$f.c.o"; done
+"$CC" $FLAGS "-DSAVEJPG_INC=\"$OUT/savejpg.inc\"" tests/security/test_jpeg_save.c "$OUT"/jpeg/*.o src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/jpeg_save"
+"$OUT/jpeg_save"
+# Shader, skin and font parsing, and what shaders do when drawn: the tests include the
+# real renderer files, and the linker drops what they do not reach. float-cast-overflow
+# is not in -fsanitize=undefined: it catches shader numbers converted to bytes and ints
+for t in shader skin shade font; do
     "$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=float-cast-overflow -ffunction-sections -fdata-sections tests/security/test_$t.c src/game/q_shared.c src/game/q_math.c -Wl,--gc-sections -lm -o "$OUT/$t"
     ASAN_OPTIONS=detect_leaks=0 "$OUT/$t"
 done
+# legacy's text fitting and team chat line count alone: their files need the whole mod
+python3 - "$OUT/legacy_text.inc" <<'T'
+import sys
+def fn(path, sig):
+    s=open(path,encoding='latin-1').read(); a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+color=fn('legacy/src/qcommon/q_shared.h','static ID_INLINE qboolean Q_IsColorString(const char *p)').replace('static ID_INLINE','static')
+fit=fn('legacy/src/ui/ui_shared.c','void BG_FitTextToWidth_Ext(char *instr, float scale, float w, size_t size, fontHelper_t *font)')
+lines=fn('legacy/src/cgame/cg_draw.c','int CG_ChatLines(float lines)')
+# every team chat line count goes through CG_ChatLines
+for path,sig in (('legacy/src/cgame/cg_servercmds.c','void CG_AddToTeamChat('),('legacy/src/cgame/cg_draw.c','void CG_DrawTeamInfo('),
+                 ('legacy/src/cgame/cg_draw.c','void CG_DrawChatLines(')):
+    assert 'CG_ChatLines(' in fn(path,sig), sig+' does not keep its line count in range'
+open(sys.argv[1],'w',encoding='latin-1').write(color+lines+fit)
+T
+"$CC" $FLAGS -fsanitize=float-cast-overflow -fno-sanitize-recover=all "-DLEGACY_TEXT_INC=\"$OUT/legacy_text.inc\"" tests/security/test_legacy_text.c -lm -o "$OUT/legacy_text"
+"$OUT/legacy_text"
 # The RoQ decoder, cl_cin.c included whole. Its motion copies move unaligned doubles
 # by design (odd-pixel vectors; fine on x86 and PPC), so only the alignment check is off.
 "$CC" $FLAGS -fno-sanitize-recover=all -fno-sanitize=alignment tests/security/test_cin.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/cin"
@@ -216,7 +277,15 @@ L
 "$OUT/bsp_stitch"
 # the world tree walks down a 65,536-node chain in a 256 KB thread stack: the
 # collision ones with the real cm_*.c, the renderer ones extracted from their files
-"$CC" $FLAGS -DWALK_STACKS -pthread tests/security/test_bsp_walk_cm.c src/qcommon/cm_load.c src/qcommon/cm_patch.c src/qcommon/cm_test.c src/qcommon/cm_trace.c src/qcommon/cm_polylib.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/bsp_walk_cm"
+# SV_inPVS and SV_inPVSIgnorePortals alone: their file needs the whole server
+python3 - "$OUT/pvs.inc" <<'V'
+import sys
+s=open('src/server/sv_game.c',encoding='latin-1').read()
+def fn(sig):
+    a=s.index(sig); return s[a:s.index('\n}\n',a)+3]
+open(sys.argv[1],'w',encoding='latin-1').write(fn('qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 ) {')+fn('qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 ) {'))
+V
+"$CC" $FLAGS -DWALK_STACKS -pthread "-DPVS_INC=\"$OUT/pvs.inc\"" tests/security/test_bsp_walk_cm.c src/qcommon/cm_load.c src/qcommon/cm_patch.c src/qcommon/cm_test.c src/qcommon/cm_trace.c src/qcommon/cm_polylib.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/bsp_walk_cm"
 python3 - "$OUT/walk.inc" <<'X'
 import sys
 def fn(path, sig):
@@ -229,9 +298,15 @@ out = [fn('src/renderer/tr_decals.c', 'qboolean R_TestDecalBoundingBox( decalPro
        fn('src/renderer/tr_world.c', 'static mnode_t *R_PointInLeaf( const vec3_t p ) {'),
        fn('src/renderer/tr_world.c', 'static const byte *R_ClusterPVS( int cluster ) {'),
        fn('src/renderer/tr_world.c', 'static void R_MarkLeaves( void ) {'),
+       fn('src/renderer/tr_world.c', 'qboolean R_inPVS( const vec3_t p1, const vec3_t p2 ) {'),
        fn('src/renderer/tr_marks.c', 'void R_BoxSurfaces_r( mnode_t *node, vec3_t mins, vec3_t maxs, surfaceType_t **list, int listsize, int *listlength, vec3_t dir ) {')]
 open(sys.argv[1], 'w', encoding='latin-1').write(''.join(out))
 X
+# the light and decal bits run to bit 31: every one of their shifts is unsigned (Q3A 4027640f)
+if grep -n '[^0-9u]1 << [il] )\|mask |= 1 << i' src/renderer/tr_world.c src/renderer/tr_light.c src/renderer/tr_shade.c src/renderer/tr_decals.c; then
+    echo "a light or decal bit shift is signed" >&2
+    exit 1
+fi
 "$CC" $FLAGS -DWALK_STACKS -pthread "-DWALK_INC=\"$OUT/walk.inc\"" tests/security/test_bsp_walk_tr.c src/renderer/tr_curve.c src/game/q_shared.c src/game/q_math.c -lm -o "$OUT/bsp_walk_tr"
 "$OUT/bsp_walk_cm"
 "$OUT/bsp_walk_tr"

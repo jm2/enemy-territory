@@ -117,6 +117,12 @@ static void R_AddLeafSurfaces( mnode_t *node, int dlightBits, int decalBits ) {
 	numRuns++;
 }
 
+/* R_inPVS asks the collision map for its row: one cluster's, alone on the heap */
+static byte *pvsRow;
+byte *CM_ClusterPVS( int cluster ) {
+	(void)cluster;
+	return pvsRow;
+}
 #include WALK_INC
 
 /* Surface data pointers to surface numbers, to hash R_BoxSurfaces_r's list. */
@@ -453,6 +459,74 @@ static int RealMap( const char *path, int views ) {
 	return 0;
 }
 
+/* ---- a leaf with a cluster and no area ---- */
+
+/* The map's checks allow a leaf in a cluster with area -1, as retail maps have, and
+ * R_MarkLeaves read areamask[-1] for it: the last byte of rdflags, before the mask.
+ * That bit is set here, as a flag there would set it; the leaf must still be marked. */
+static int NoArea( void ) {
+	static const vec3_t origin = { 0, 0, 0 }, angles = { 0, 0, 0 };
+	BuildMap();
+	SET( LUMP_LEAFS, dleaf_t, 1, area, -1 );
+	Check( LoaderTry( "maps/noarea.bsp" ), "a leaf with a cluster and no area loads" );
+	Check( s_worldData.nodes[s_worldData.numDecisionNodes + 1].area == -1 && s_worldData.nodes[s_worldData.numDecisionNodes + 1].cluster == 0,
+		   "the leaf keeps its cluster and no area" );
+	Check( offsetof( trRefdef_t, areamask ) == offsetof( trRefdef_t, rdflags ) + sizeof( int ), "rdflags is right before the mask" );
+	memset( &tr.refdef, 0, sizeof( tr.refdef ) );
+	( (byte *)&tr.refdef.rdflags )[sizeof( int ) - 1] = 0x80;
+	novisCvar.integer = 0;
+	tr.viewCluster = -2;
+	View( origin, angles, 90, 4096 );
+	Check( tr.viewCluster == 0, "the view is in the leaf's cluster" );
+	Check( s_worldData.nodes[s_worldData.numDecisionNodes + 1].visframe == tr.visCount, "a leaf of no area is visible" );
+	tr.refdef.rdflags = 0;
+	printf( "ok   a leaf with a cluster and no area is marked, with no read before the area mask\n" );
+
+	/* a point in the opaque leaf has no cluster: R_inPVS read the byte before the row */
+	pvsRow = malloc( 1 );
+	pvsRow[0] = 1;
+	Check( R_inPVS( origin, origin ), "a point sees its own cluster" );
+	Check( !R_inPVS( origin, ( vec3_t ){ 2, 0, 0 } ), "a point in an opaque leaf is in no PVS" );
+	pvsRow[0] = 0;
+	Check( !R_inPVS( origin, origin ), "a cluster the row leaves out is not in the PVS" );
+	free( pvsRow );
+	printf( "ok   a point with no cluster is in no PVS, with no read before the row\n" );
+	return 0;
+}
+
+/* ---- all 32 lights and decals ---- */
+
+/* The 32nd light's and decal's bit is bit 31, and 1 << 31 overflowed int (UBSan).
+ * Every one reaches the surfaces, so every bit must come through the walk. */
+static int AllBits( void ) {
+	static dlight_t lights[MAX_DLIGHTS];
+	static decalProjector_t decals[MAX_DECAL_PROJECTORS];
+	static const vec3_t origin = { -32, 0, 0 }, angles = { 0, 0, 0 };
+	int n;
+
+	Chain( 1 );
+	Check( LoaderTry( "maps/allbits.bsp" ), "the one-node world loads" );
+	for ( n = 0; n < MAX_DLIGHTS; n++ ) {
+		lights[n].radius = 8;
+	}
+	for ( n = 0; n < MAX_DECAL_PROJECTORS; n++ ) {
+		decals[n].shader = &knownShader;
+		decals[n].radius = 4;
+	}
+	tr.refdef.dlights = lights;
+	tr.refdef.num_dlights = MAX_DLIGHTS;
+	tr.refdef.decalProjectors = decals;
+	tr.refdef.numDecalProjectors = MAX_DECAL_PROJECTORS;
+	novisCvar.integer = 1;
+	View( origin, angles, 90, 4096 );
+	Walk( -1, -1 );
+	novisCvar.integer = 0;
+	Check( numRuns >= 1 && runs[0].leaf == 1 && runs[0].dlightBits == -1 && runs[0].decalBits == -1, "all 32 bits reach the surfaces" );
+	tr.refdef.num_dlights = tr.refdef.numDecalProjectors = 0;
+	printf( "ok   all 32 lights and decals walk the world, bit 31 with no signed overflow\n" );
+	return 0;
+}
+
 int main( int argc, char **argv ) {
 	const char *s = getenv( "BSP_WALK_SAMPLES" );
 	int i, failed = 0;
@@ -482,6 +556,8 @@ int main( int argc, char **argv ) {
 		}
 		return failed ? 1 : 0;
 	}
+	failed += NoArea();
+	failed += AllBits();
 	failed += Deep( "R_RecursiveWorldNode", WalkThread );
 	failed += Deep( "R_BoxSurfaces_r", BoxThread );
 	return failed ? 1 : 0;

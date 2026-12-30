@@ -122,6 +122,7 @@ typedef struct cPatchBuild_s {
 	facet_t *facets;
 } cPatchBuild_t;
 
+int CM_TakeGridPlaneMisses( void );
 const char *CM_PreflightPatchCollide( cGrid_t *grid, int width, int height, vec3_t *points, int sizes[3], cPatchBuild_t **keep );
 struct patchCollide_s   *CM_PublishPatchBuild( const cPatchBuild_t *build );
 struct patchCollide_s   *CM_GeneratePatchCollide( int width, int height, vec3_t *points, qboolean addBevels );

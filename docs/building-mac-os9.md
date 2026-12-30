@@ -10,6 +10,33 @@ The same pinned Retro68 as the Quake III port (`retro68-versions.txt`, GCC 12.2.
 works too, with `tools/Retro68-src/Console` and
 `tools/Retro68-src/InterfacesAndLibraries/SharedLibraries` beside it.
 
+`setup_retro68.sh` and `retro68-versions.txt` are Quake III's, unchanged (through its #607), and so is
+`ndif_extract.py` but for one check: it also refuses a name that Windows would read as on another
+drive (`D:name`), which would land outside the folder it extracts to. The
+file pins the Retro68 commit, its submodules and the SHA-256 of each SDK archive. Each SDK comes
+from either of two archives, each with its own pin, in any mix:
+
+| SDK | Original (Macintosh Garden) | Alternate (Macintosh Repository) |
+| --- | --- | --- |
+| MPW Universal Interfaces 3.4 | `MPW_fully_updated.sit` | `InterfacesAndLibraries.zip` (item 20277) |
+| OpenGL SDK 1.2 | `OpenGL_SDK_1.2.sit` | `OpenGL_SDK_1.2.img_.bin` (item 20119) |
+
+Quake III found the Macintosh Garden URLs answering 404 in December 2026. The alternates are not
+the same bytes: the zip is MPW's `Interfaces&Libraries` folder, and the `.img_.bin` is Apple's
+Disk Copy 6 (NDIF) image of the OpenGL SDK volume. Quake III accepts them because a toolchain set
+up from them builds its products with no new warnings; no toolchain has been set up from them
+for this tree. unar extracts the zip, and `ndif_extract.py` lays out the disk image's files and
+resource forks as unar would, which needs `python3` for that image only.
+
+For each SDK, setup looks for the original in `tools/`, then at the repository root, then for
+the alternate in the same places. Otherwise it downloads the original, then, if that fails or
+does not match, the alternate, each to `tools/<name>.part`. A Macintosh Repository URL is that
+site's download page, and setup posts its download form as a browser does. Neither SDK is
+extracted until both match their pins, and each archive is hashed again right before it is
+extracted. A copy in `tools/` that matches no pin stops setup before anything is downloaded; a
+download that does not match is discarded. `tests/package/setup_offline.sh` runs these cases with
+stubs and no network.
+
 ## Checking and rebuilding the toolchain
 
 `check_retro68.sh` checks that the toolchain still runs on this host, as Quake III's does. Finding
@@ -85,8 +112,11 @@ diffuse colors up in a table, and its dlight passes are other loops.
 - **Partition.** The SIZE resource in `src/mac9/mac_resources.r` is 264 MiB minimum and
   293 MiB preferred. Do not raise it casually: OpenGL's texture copies live in
   temporary memory outside the partition, and a Mac needs RAM left for them.
-- **One patch to the mod.** `MAX_ANIMSCRIPT_MODELS` is 8, not 32, which saves 54 MB.
-  `scripts/sync_legacy.sh` applies it.
+- **Changes to the mod.** `MAX_ANIMSCRIPT_MODELS` is 8, not 32, which saves 54 MB. The
+  fixes in `scripts/legacy-patches/*.patch` are to the mod's own code, for what a server's pk3
+  can reach (see `docs/security-provenance.md`). `scripts/sync_legacy.sh` applies them all after
+  copying a release, and stops if a patch no longer applies. A patch that adds a global needs
+  `scripts/gen_static_renames.py` re-run.
 
 ## Packaging
 

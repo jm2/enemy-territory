@@ -1,5 +1,5 @@
 /* files.c, extracted: FS_ListFilteredFiles with an empty path or no memory left;
- * the order FS_AddGameDirectory loads pk3s in, and how many; the download list
+ * a list path too long for FS_ReturnPath's buffer; the order FS_AddGameDirectory loads pk3s in, and how many; the download list
  * FS_ComparePaks makes; and the key files
  * (etkey, rtcwkey) refused by name in any letter case to the read guard, the
  * existence probe, FS_FOpenFileWrite, FS_FOpenFileAppend and FS_Rename, while
@@ -17,7 +17,8 @@
 #include "../../src/qcommon/unzip.h"
 
 void QDECL Com_Error( int code, const char *fmt, ... ) { fprintf( stderr, "FAIL: unexpected Com_Error: %s\n", fmt ); exit( 2 ); }
-void QDECL Com_Printf( const char *fmt, ... ) {}
+static void ( *onPrint )( void );
+void QDECL Com_Printf( const char *fmt, ... ) { if ( onPrint ) { onPrint(); } }
 void QDECL Com_DPrintf( const char *fmt, ... ) {}
 void Com_Memset( void *d, const int v, const size_t c ) { memset( d, v, c ); }
 void Com_Memcpy( void *d, const void *s, const size_t c ) { memcpy( d, s, c ); }
@@ -75,13 +76,24 @@ void Sys_FreeFileList( char **list ) {}
 static int fs_filter_flag, fs_fakeChkSum;
 static cvar_t *fs_copyfiles = &debugVar, *fs_basepath = &homeVar, *fs_cdpath = &homeVar, *fs_buildpath = &homeVar, *fs_buildgame = &homeVar;
 char *FS_ShiftedStrStr( const char *string, const char *substring, int shift ) { return NULL; }
-unzFile unzReOpen( const char *path, unzFile file ) { return file; }
+static int reopenFails;
+unzFile unzReOpen( const char *path, unzFile file ) { return reopenFails ? NULL : file; }
 int unzClose( unzFile file ) { return UNZ_OK; }
 int unzOpenCurrentFile( unzFile file ) { return UNZ_OK; }
 int unzSetCurrentFileInfoPosition( unzFile file, unsigned long pos ) { return UNZ_OK; }
 int FS_filelength( fileHandle_t f ) { fclose( fsh[f].handleFiles.file.o ); return 1; }
 
 #include FS_TEXT_INC
+
+/* the console log as Com_VPrintf opens it, on the first print once logfile is set */
+static char logMark;
+static fileHandle_t logHandle;
+static void OpenLog( void ) {
+	if ( !logHandle ) {
+		logHandle = FS_HandleForFile();
+		fsh[logHandle].handleFiles.file.o = (FILE *)&logMark;
+	}
+}
 
 static void Check( int ok, const char *what, const char *name ) {
 	if ( !ok ) {
@@ -121,6 +133,55 @@ static void ListEmpty( void ) {
 	free( list );
 	free( empty );
 	printf( "list empty path: passed\n" );
+}
+
+/* a list path of MAX_ZPATH characters or more, from a module or "dir": FS_ReturnPath
+ * strcpy'd it into its caller's 256-byte stack buffer. Such a path lists nothing; a
+ * shorter one lists as before. FS_ReturnPath itself is bounded whatever it is given. */
+static void ListLong( void ) {
+	static fileInPack_t files[2] = { { "scripts/a.shader" }, { "b.cfg" } };
+	static pack_t pak;
+	static searchpath_t pakPath = { NULL, &pak, NULL };
+	static const int lengths[] = { 255, 256, 400, 4096 };
+	static const char *names[] = { "b.cfg", "scripts/a.shader", "a/b/c.txt", "/" };
+	char *path, *zpath, **list;
+	int n, i, len, depth;
+
+	pak.numfiles = 2;
+	pak.buildBuffer = files;
+	fs_searchpaths = &pakPath;
+	for ( i = 0; i < (int)( sizeof( lengths ) / sizeof( lengths[0] ) ); i++ ) {
+		path = malloc( lengths[i] + 1 );
+		memset( path, 'a', lengths[i] );
+		memcpy( path, "scripts/", 8 );
+		path[lengths[i]] = 0;
+		list = FS_ListFilteredFiles( path, "shader", NULL, &n );
+		Check( !list && !n, lengths[i] < MAX_ZPATH ? "a 255-character path lists no match" : "a long path lists nothing", "scripts/aaa..." );
+		zpath = malloc( MAX_ZPATH );  /* exactly the caller's size, on the heap so ASan sees its end */
+		memset( zpath, 'x', MAX_ZPATH );
+		path[100] = '/';
+		len = FS_ReturnPath( path, zpath, &depth );
+		Check( len == 100 && depth == 2 && strlen( zpath ) == 100 && !strncmp( zpath, path, 100 ) && zpath[101] == 'x',
+			   "only the directory part is copied", "scripts/aaa.../aaa" );
+		path[lengths[i] - 1] = '/';
+		len = FS_ReturnPath( path, zpath, &depth );
+		Check( len == lengths[i] - 1 && depth == 3 && strlen( zpath ) == ( len < MAX_ZPATH ? len : MAX_ZPATH - 1 ),
+			   "a directory part too long for zpath is cut", "scripts/aaa.../aaa/" );
+		free( zpath );
+		free( path );
+	}
+	zpath = malloc( MAX_ZPATH );
+	for ( i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		len = FS_ReturnPath( names[i], zpath, &depth );
+		Check( len == (int)( strrchr( names[i], '/' ) ? strrchr( names[i], '/' ) - names[i] : 0 ) && (int)strlen( zpath ) == len &&
+			   !strncmp( zpath, names[i], len ), "a pk3 name's directory part", names[i] );
+	}
+	free( zpath );
+	list = FS_ListFilteredFiles( "scripts", "shader", NULL, &n );
+	Check( n == 1 && !strcmp( list[0], "a.shader" ), "a short path still lists", "scripts" );
+	free( list[0] );
+	free( list );
+	printf( "list long path: passed\n" );
 }
 
 /* a pk3 can have more names than the zone has room for */
@@ -396,6 +457,26 @@ static void Configs( void ) {
 	otherPath.next = &dirPath;
 	Check( Open( name ) == FOLDER && FS_FOpenFileRead( name, NULL, qfalse ), "the player's own", name );
 	otherPath.next = &ownPath;
+
+	/* a pk3 the system cannot open again is a missing file to a unique open, not a quit */
+	strcpy( name, "sound/music/track.wav" );
+	reopenFails = 1;
+	{
+		fileHandle_t f = 99;
+
+		/* its warning may be the print that opens the console log */
+		onPrint = OpenLog;
+		Check( FS_FOpenFileRead( name, &f, qtrue ) == -1 && !f, "a failed reopen is a missing file", name );
+		onPrint = NULL;
+		Check( logHandle && fsh[logHandle].handleFiles.file.o == (FILE *)&logMark && !fsh[logHandle].zipFile,
+			"the console log opened by its warning keeps its handle", name );
+		for ( k = 0; k < MAX_FILE_HANDLES; k++ ) {
+			Check( k == logHandle || ( !fsh[k].handleFiles.file.z && !fsh[k].zipFile ), "a failed reopen leaves no handle", name );
+		}
+		Check( FS_FOpenFileRead( name, &f, qfalse ) == OTHER && f, "a shared open needs no reopen", name );
+		memset( fsh, 0, sizeof( fsh ) );
+	}
+	reopenFails = 0;
 	fs_searchpaths = NULL;
 	com_fullyInitialized = qfalse;
 	printf( "start files: passed\n" );
@@ -403,7 +484,7 @@ static void Configs( void ) {
 
 int main( int argc, char **argv ) {
 	static const struct { const char *name; void ( *run )( void ); } cases[] = {
-		{ "list", ListEmpty }, { "listfull", ListFull }, { "paks", Paks }, { "needed", Needed }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
+		{ "list", ListEmpty }, { "listlong", ListLong }, { "listfull", ListFull }, { "paks", Paks }, { "needed", Needed }, { "keyread", KeyRead }, { "keywrite", KeyWrite },
 		{ "pakwrite", PakWrite }, { "configs", Configs },
 	};
 	char p[MAX_OSPATH * 2];

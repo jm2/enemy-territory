@@ -2943,6 +2943,7 @@ void CG_Letterbox(float xsize, float ysize, qboolean center);
 
 void CG_DrawLine(const vec3_t start, const vec3_t end, float width, const vec4_t color, qhandle_t shader);
 
+int CG_ChatLines(float lines);
 void CG_DrawChatLines(float chatPosX,
                       float chatPosY,
                       float chatWidth,

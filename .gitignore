@@ -3,3 +3,8 @@
 *.pk3
 /release_mac/
 __pycache__/
+# The SDK archives setup_retro68.sh takes from the repo root (retro68-versions.txt)
+/MPW_fully_updated.sit
+/OpenGL_SDK_1.2.sit
+/InterfacesAndLibraries.zip
+/OpenGL_SDK_1.2.img_.bin

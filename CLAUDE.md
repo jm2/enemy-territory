@@ -38,7 +38,10 @@ Facts that decide many of these:
   (`src/qcommon/sys_static_modules.c`) and created with `VMI_NATIVE`.
 - `legacy` never starts botlib (its `BOTLIB_SETUP` trap is a dummy), so no AAS, chat or weight
   file is read. Only botlib's script preprocessor runs, for the menus.
-- `legacy` is kept as released and builds with `-w`. Engine and Mac code build with no warnings.
+- `legacy` is kept as released, apart from `MAX_ANIMSCRIPT_MODELS` and the fixes in
+  `scripts/legacy-patches`, which `scripts/sync_legacy.sh` applies, and builds with `-w`. A change
+  to its code goes in a patch there, and `scripts/gen_static_renames.py` is re-run when it adds a
+  global. Engine and Mac code build with no warnings.
 
 ## Tests
 
@@ -53,7 +56,11 @@ Facts that decide many of these:
 In a fresh Ubuntu container, `apt-get install gcc make python3 cmake git libgl-dev genisoimage
 gcc-powerpc-linux-gnu gcc-12-powerpc-linux-gnu libc6-dev-powerpc-cross qemu-user-static` provides
 the first four.
-On 2026-12-28 those four passed in such a container, the security runner in under three minutes.
+On 2026-12-29 those four passed in such a container, the security runner in under three minutes.
+`tests/package/setup_offline.sh`, added later that day, links the host's programs into a PATH of
+its own, so an `rm` wrapper first on PATH (Claude Code's cloud sessions have one) leaves setup
+with no `rm`: 17 of its 25 checks then fail with status 127 or for files that `rm` would have
+removed. Quake III's own copy, without this tree's two download-form cases, fails 15 of 22 there.
 `powerpc-linux-gnu-gcc-12` with the Mac build's flags is also the closest stand-in for Retro68's
 GCC 12.2 when checking for warnings. The Mac build itself needs Retro68 in `tools/`
 (`./setup_retro68.sh`, then `./build_mac.sh`).

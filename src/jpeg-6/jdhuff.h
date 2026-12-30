@@ -65,7 +65,8 @@ EXTERN void jpeg_make_d_derived_tbl JPP( ( j_decompress_ptr cinfo,
  * necessary.
  */
 
-typedef INT32 bit_buf_type; /* type of bit-extraction buffer */
+/* unsigned: each byte is shifted in through the top bit, which overflowed INT32 (Q3A 13b74609) */
+typedef unsigned long bit_buf_type; /* type of bit-extraction buffer */
 #define BIT_BUF_SIZE  32    /* size of buffer in bits */
 
 /* If long is > 32 bits on your machine, and shifting/masking longs is

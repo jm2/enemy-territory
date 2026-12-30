@@ -233,6 +233,7 @@
 #define CG_CharacterForClientinfo etcg_CG_CharacterForClientinfo
 #define CG_CharacterForPlayerstate etcg_CG_CharacterForPlayerstate
 #define CG_ChargeTimesChanged etcg_CG_ChargeTimesChanged
+#define CG_ChatLines etcg_CG_ChatLines
 #define CG_ChatPanel_Setup etcg_CG_ChatPanel_Setup
 #define CG_CheckCanSwitch etcg_CG_CheckCanSwitch
 #define CG_CheckEvents etcg_CG_CheckEvents
