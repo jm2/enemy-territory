@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup_retro68.sh offline, as Quake III's tests/run_setup_retro68_offline_tests.sh at
-# 3a7768c (its #607): setup needs wget only when an SDK archive must be downloaded, and
-# never needs hfsutils.
+# aa58a1bb (unchanged since its #607): setup needs wget only when an SDK archive must be
+# downloaded, and never needs hfsutils.
 #
 # Every case runs setup_retro68.sh in a scratch copy of the repository with a
 # controlled PATH: stub cmake, git, bison, flex, makeinfo, unar, python3,
@@ -33,7 +33,8 @@
 #   - An alternate on a Macintosh Repository download page is fetched by
 #     posting the page's form, with its token escaped and its cookie; a page
 #     with no form stops setup before anything is extracted. (These two cases
-#     are this tree's; Quake III's copy at 3a7768c has none.)
+#     are this tree's. Quake III's #608 put its own in its readiness tests,
+#     which this tree does not have.)
 #
 # ET_SCRIPTS_UNDER_TEST (default: the repository root) names the directory
 # whose setup_retro68.sh is tested, so a modified copy can be checked against
